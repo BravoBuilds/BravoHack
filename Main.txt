@@ -46,17 +46,17 @@ local CONFIG = {
         ToggleMenu = Enum.KeyCode.RightShift,
     },
     Colors = {
-        Background  = Color3.fromRGB(13, 19, 23),
-        Sidebar     = Color3.fromRGB(18, 29, 34),
-        Panel       = Color3.fromRGB(23, 36, 41),
-        Accent      = Color3.fromRGB(65, 190, 170),
-        AccentHover = Color3.fromRGB(88, 215, 190),
-        Text        = Color3.fromRGB(232, 241, 239),
-        SubText     = Color3.fromRGB(151, 174, 173),
+        Background  = Color3.fromRGB(14, 13, 19),
+        Sidebar     = Color3.fromRGB(18, 17, 24),
+        Panel       = Color3.fromRGB(23, 21, 30),
+        Accent      = Color3.fromRGB(151, 93, 222),
+        AccentHover = Color3.fromRGB(177, 119, 242),
+        Text        = Color3.fromRGB(239, 236, 245),
+        SubText     = Color3.fromRGB(151, 146, 165),
         Green       = Color3.fromRGB(105, 210, 160),
         Red         = Color3.fromRGB(232, 112, 112),
-        Stroke      = Color3.fromRGB(48, 72, 76),
-        SwitchOff   = Color3.fromRGB(35, 52, 57),
+        Stroke      = Color3.fromRGB(45, 40, 58),
+        SwitchOff   = Color3.fromRGB(44, 40, 53),
         Skeleton    = Color3.fromRGB(90, 205, 190),
         SkeletonVisible = Color3.fromRGB(110, 220, 165),
         SkeletonHidden = Color3.fromRGB(220, 125, 125),
@@ -72,7 +72,7 @@ local CONFIG = {
         ProtectedOutline = Color3.fromRGB(250, 225, 175),
     },
     Sizes = {
-        Window  = UDim2.fromOffset(960, 580),
+        Window  = UDim2.fromOffset(1120, 660),
         Sidebar = 0,
         TopBar  = 58,
         StatusBar = 30,
@@ -83,7 +83,7 @@ local CONFIG = {
 local UI = {}
 local State = {
     MenuOpen = false,
-    CurrentTab = "Visuals",
+    CurrentTab = "Combat",
     Features = {
         ESP = false,
         BoxESP = false,
@@ -159,6 +159,7 @@ local State = {
         WalkSpeed = 16,
         JumpPower = 50,
         CameraFOV = 70,
+        FreecamSpeed = 55,
         TimeOfDay = 14,
         Gravity = 196.2,
         UIScale = 1,
@@ -270,7 +271,7 @@ KeyGate.Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 KeyGate.Frame = Instance.new("Frame")
 KeyGate.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 KeyGate.Frame.Position = UDim2.fromScale(0.5, 0.5)
-KeyGate.Frame.Size = UDim2.fromOffset(380, 310)
+KeyGate.Frame.Size = UDim2.fromOffset(440, 310)
 KeyGate.Frame.BackgroundColor3 = CONFIG.Colors.Background
 KeyGate.Frame.BackgroundTransparency = 0.02
 KeyGate.Frame.BorderSizePixel = 0
@@ -287,7 +288,7 @@ KeyGate.Title.Size = UDim2.new(1, -40, 0, 30)
 KeyGate.Title.Font = Enum.Font.GothamBold
 KeyGate.Title.TextSize = 22
 KeyGate.Title.TextColor3 = CONFIG.Colors.Text
-KeyGate.Title.Text = "BravoHack"
+KeyGate.Title.Text = "License Verification"
 KeyGate.Title.ZIndex = 101
 KeyGate.Title.Parent = KeyGate.Frame
 
@@ -309,7 +310,7 @@ KeyGate.Input.Position = UDim2.fromOffset(20, 105)
 KeyGate.Input.BackgroundColor3 = CONFIG.Colors.Panel
 KeyGate.Input.BorderSizePixel = 0
 KeyGate.Input.ClearTextOnFocus = false
-KeyGate.Input.PlaceholderText = "Enter key..."
+KeyGate.Input.PlaceholderText = "Enter your BravoHack license key"
 KeyGate.Input.Text = ""
 KeyGate.Input.Font = Enum.Font.Gotham
 KeyGate.Input.TextSize = 13
@@ -321,7 +322,13 @@ KeyGate.Input.TextEditable = true
 KeyGate.Input.ZIndex = 102
 KeyGate.Input.Parent = KeyGate.Frame
 NewCorner(6, KeyGate.Input)
-NewStroke(KeyGate.Input, CONFIG.Colors.Stroke, 1, 0.25)
+NewStroke(KeyGate.Input, CONFIG.Colors.Accent, 1, 0.25)
+do
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 12)
+    padding.PaddingRight = UDim.new(0, 12)
+    padding.Parent = KeyGate.Input
+end
 
 KeyGate.Button = Instance.new("TextButton")
 KeyGate.Button.Size = UDim2.new(1, -40, 0, 38)
@@ -332,12 +339,18 @@ KeyGate.Button.AutoButtonColor = false
 KeyGate.Button.Font = Enum.Font.GothamBold
 KeyGate.Button.TextSize = 13
 KeyGate.Button.TextColor3 = Color3.fromRGB(255,255,255)
-KeyGate.Button.Text = "Unlock"
+KeyGate.Button.Text = "VERIFY & UNLOCK"
 KeyGate.Button.Active = true
 KeyGate.Button.Selectable = true
 KeyGate.Button.ZIndex = 102
 KeyGate.Button.Parent = KeyGate.Frame
-NewCorner(6, KeyGate.Button)
+NewCorner(8, KeyGate.Button)
+do
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(Color3.fromRGB(119, 60, 218), Color3.fromRGB(65, 156, 205))
+    KeyGate.Button.BackgroundColor3 = Color3.new(1,1,1)
+    gradient.Parent = KeyGate.Button
+end
 
 KeyGate.GetKeyButton = Instance.new("TextButton")
 KeyGate.GetKeyButton.Size = UDim2.new(0.5, -25, 0, 34)
@@ -395,7 +408,7 @@ UI.MainFrame.Name = "MainFrame"
 UI.MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 UI.MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
 UI.MainFrame.Size = CONFIG.Sizes.Window
-UI.MainFrame.BackgroundColor3 = Color3.fromRGB(16, 19, 25)
+UI.MainFrame.BackgroundColor3 = CONFIG.Colors.Background
 UI.MainFrame.BackgroundTransparency = 0.015
 UI.MainFrame.BorderSizePixel = 0
 UI.MainFrame.ClipsDescendants = true
@@ -412,14 +425,14 @@ UI.UIScaleInst.Parent = UI.MainFrame
 UI.TopBar = Instance.new("Frame")
 UI.TopBar.Name = "TopBar"
 UI.TopBar.Size = UDim2.new(1, 0, 0, CONFIG.Sizes.TopBar)
-UI.TopBar.BackgroundColor3 = Color3.fromRGB(20, 25, 34)
+UI.TopBar.BackgroundColor3 = CONFIG.Colors.Sidebar
 UI.TopBar.BorderSizePixel = 0
 UI.TopBar.Parent = UI.MainFrame
 NewCorner(8, UI.TopBar)
 
 UI.TopBarAccent = Instance.new("Frame")
 UI.TopBarAccent.Name = "AccentLine"
-UI.TopBarAccent.Size = UDim2.new(1, -36, 0, 2)
+UI.TopBarAccent.Size = UDim2.new(1, -36, 0, 1)
 UI.TopBarAccent.Position = UDim2.new(0, 18, 1, -2)
 UI.TopBarAccent.BackgroundColor3 = CONFIG.Colors.Accent
 UI.TopBarAccent.BorderSizePixel = 0
@@ -441,7 +454,7 @@ UI.Title.Font = Enum.Font.GothamBold
 UI.Title.TextSize = 21
 UI.Title.TextColor3 = CONFIG.Colors.Text
 UI.Title.TextXAlignment = Enum.TextXAlignment.Left
-UI.Title.Text = "BRAVOHACK"
+UI.Title.Text = "BRAVO / HACK"
 UI.Title.Parent = UI.TopBar
 
 UI.VersionLabel = Instance.new("TextLabel")
@@ -473,24 +486,24 @@ NewCorner(3, UI.CloseButton)
 
 UI.TopTabBar = Instance.new("Frame")
 UI.TopTabBar.Name = "TopTabBar"
-UI.TopTabBar.Size = UDim2.new(1, -60, 0, 44)
-UI.TopTabBar.Position = UDim2.fromOffset(30, CONFIG.Sizes.TopBar)
-UI.TopTabBar.BackgroundColor3 = Color3.fromRGB(17, 18, 22)
+UI.TopTabBar.Size = UDim2.new(0, 202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
+UI.TopTabBar.Position = UDim2.fromOffset(0, CONFIG.Sizes.TopBar)
+UI.TopTabBar.BackgroundColor3 = CONFIG.Colors.Sidebar
 UI.TopTabBar.BorderSizePixel = 0
-UI.TopTabBar.BackgroundTransparency = 1
+UI.TopTabBar.BackgroundTransparency = 0
 UI.TopTabBar.Parent = UI.MainFrame
 
 UI.TopTabLayout = Instance.new("UIListLayout")
-UI.TopTabLayout.FillDirection = Enum.FillDirection.Horizontal
+UI.TopTabLayout.FillDirection = Enum.FillDirection.Vertical
 UI.TopTabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-UI.TopTabLayout.Padding = UDim.new(0, 14)
-UI.TopTabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+UI.TopTabLayout.Padding = UDim.new(0, 4)
+UI.TopTabLayout.VerticalAlignment = Enum.VerticalAlignment.Top
 UI.TopTabLayout.Parent = UI.TopTabBar
 
 UI.TopTabPadding = Instance.new("UIPadding")
-UI.TopTabPadding.PaddingLeft = UDim.new(0, 0)
-UI.TopTabPadding.PaddingRight = UDim.new(0, 0)
-UI.TopTabPadding.PaddingTop = UDim.new(0, 4)
+UI.TopTabPadding.PaddingLeft = UDim.new(0, 12)
+UI.TopTabPadding.PaddingRight = UDim.new(0, 12)
+UI.TopTabPadding.PaddingTop = UDim.new(0, 12)
 UI.TopTabPadding.PaddingBottom = UDim.new(0, 4)
 UI.TopTabPadding.Parent = UI.TopTabBar
 
@@ -504,15 +517,15 @@ NewCorner(0, UI.Indicator)
 
 UI.ContentArea = Instance.new("Frame")
 UI.ContentArea.Name = "ContentArea"
-UI.ContentArea.Size = UDim2.new(1, 0, 1, -CONFIG.Sizes.TopBar - 44 - CONFIG.Sizes.StatusBar)
-UI.ContentArea.Position = UDim2.new(0, 0, 0, CONFIG.Sizes.TopBar + 44)
+UI.ContentArea.Size = UDim2.new(1, -202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
+UI.ContentArea.Position = UDim2.fromOffset(202, CONFIG.Sizes.TopBar)
 UI.ContentArea.BackgroundTransparency = 1
 UI.ContentArea.Parent = UI.MainFrame
 
 UI.TabHeader = Instance.new("Frame")
 UI.TabHeader.Name = "TabHeader"
-UI.TabHeader.Size = UDim2.new(1, -60, 0, 42)
-UI.TabHeader.Position = UDim2.fromOffset(30, 10)
+UI.TabHeader.Size = UDim2.new(1, -40, 0, 56)
+UI.TabHeader.Position = UDim2.fromOffset(20, 12)
 UI.TabHeader.BackgroundTransparency = 1
 UI.TabHeader.Parent = UI.ContentArea
 
@@ -520,9 +533,9 @@ UI.TabTitle = Instance.new("TextLabel")
 UI.TabTitle.Name = "TabTitle"
 UI.TabTitle.BackgroundTransparency = 1
 UI.TabTitle.Position = UDim2.fromOffset(0, 0)
-UI.TabTitle.Size = UDim2.new(1, 0, 0, 28)
+UI.TabTitle.Size = UDim2.new(0.55, -12, 0, 28)
 UI.TabTitle.Font = Enum.Font.GothamBold
-UI.TabTitle.TextSize = 17
+UI.TabTitle.TextSize = 22
 UI.TabTitle.TextColor3 = CONFIG.Colors.Text
 UI.TabTitle.TextXAlignment = Enum.TextXAlignment.Left
 UI.TabTitle.Text = "Visuals"
@@ -536,6 +549,34 @@ UI.TabAccent.BackgroundColor3 = CONFIG.Colors.Accent
 UI.TabAccent.BorderSizePixel = 0
 UI.TabAccent.Parent = UI.TabHeader
 NewCorner(2, UI.TabAccent)
+
+UI.TabDescription = Instance.new("TextLabel")
+UI.TabDescription.BackgroundTransparency = 1
+UI.TabDescription.Position = UDim2.fromOffset(0, 32)
+UI.TabDescription.Size = UDim2.new(0.55, -8, 0, 19)
+UI.TabDescription.Font = Enum.Font.Gotham
+UI.TabDescription.TextSize = 11
+UI.TabDescription.TextXAlignment = Enum.TextXAlignment.Left
+UI.TabDescription.TextColor3 = CONFIG.Colors.SubText
+UI.TabDescription.Parent = UI.TabHeader
+UI.TabAccent.Visible = false
+UI.Search = Instance.new("TextBox")
+UI.Search.Name = "FeatureSearch"
+UI.Search.AnchorPoint = Vector2.new(1, 0)
+UI.Search.Position = UDim2.new(1, 0, 0, 5)
+UI.Search.Size = UDim2.new(0.40, 0, 0, 35)
+UI.Search.BackgroundColor3 = CONFIG.Colors.Panel
+UI.Search.BorderSizePixel = 0
+UI.Search.Font = Enum.Font.Gotham
+UI.Search.TextSize = 12
+UI.Search.TextColor3 = CONFIG.Colors.Text
+UI.Search.PlaceholderColor3 = CONFIG.Colors.SubText
+UI.Search.PlaceholderText = "Search this tab..."
+UI.Search.Text = ""
+UI.Search.ClearTextOnFocus = false
+UI.Search.Parent = UI.TabHeader
+NewCorner(8, UI.Search)
+NewStroke(UI.Search, CONFIG.Colors.Stroke, 1, 0.1)
 
 UI.StatusBar = Instance.new("Frame")
 UI.StatusBar.Size = UDim2.new(1, 0, 0, CONFIG.Sizes.StatusBar)
@@ -1099,129 +1140,160 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = { "Visuals", "Combat", "Movement", "Player", "World", "Misc", "Lua", "Settings" }
-local TabIcons = {
-    Visuals = "◈",
-    Combat = "⚔",
-    Movement = "↔",
-    Player = "♙",
-    World = "◉",
-    Misc = "☷",
-    Lua = "</>",
-    Settings = "⚙",
-}
+local categories = {"Combat", "Triggerbot", "Advanced", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
 
+UI.TabMetadata = {
+    Combat = {"Aim Assistance", "Activation, targeting and camera response", "target"},
+    Triggerbot = {"Triggerbot", "Trigger activation and timing", "target"},
+    Advanced = {"Advanced", "Additional combat options", "sliders"},
+    Visuals = {"Visuals", "Player overlays and appearance", "eye"},
+    Radar = {"Radar", "Radar display and range", "radar"},
+    Movement = {"Movement", "Character movement settings", "move"},
+    Player = {"Player", "Character utilities", "person"},
+    Camera = {"Camera", "Freecam, speed and field of view", "camera"},
+    World = {"World", "Lighting, time and environment", "globe"},
+    Misc = {"Utilities", "Tools and auxiliary windows", "grid"},
+    Lua = {"Lua Modules", "Manage and run modules", "code"},
+    Config = {"Configurations", "Save and load profiles", "folder"},
+    Settings = {"UI Settings", "Interface and menu controls", "sliders"},
+}
+-- Monochrome vector icons drawn using native UI primitives, with no external asset IDs.
+function UI.DrawNavIcon(parent, kind)
+    local root = Instance.new("Frame")
+    root.Name = "NavIcon"
+    root.BackgroundTransparency = 1
+    root.Size = UDim2.fromOffset(18, 18)
+    root.Position = UDim2.new(0, 10, 0.5, -9)
+    root.Parent = parent
+    local function shape(x,y,w,h,rotation,outline,round)
+        local f = Instance.new("Frame")
+        f.Size = UDim2.fromOffset(w,h)
+        f.Position = UDim2.fromOffset(x,y)
+        f.Rotation = rotation or 0
+        f.BackgroundColor3 = CONFIG.Colors.Accent
+        f.BackgroundTransparency = outline and 1 or 0
+        f.BorderSizePixel = 0
+        f.Parent = root
+        if round then NewCorner(round,f) end
+        if outline then NewStroke(f,CONFIG.Colors.Accent,1.3,0) end
+        return f
+    end
+    if kind == "target" or kind == "radar" then
+        shape(3,3,12,12,0,true,8); shape(8,8,2,2,0,false,2)
+        if kind == "target" then shape(8,0,2,5); shape(8,13,2,5); shape(0,8,5,2); shape(13,8,5,2)
+        else shape(8,5,7,1.5,-45) end
+    elseif kind == "eye" then
+        shape(2,5,14,8,0,true,8); shape(7,7,4,4,0,false,4)
+    elseif kind == "camera" then
+        shape(2,5,14,10,0,true,2); shape(6,7,6,6,0,true,5); shape(5,3,5,2)
+    elseif kind == "person" then
+        shape(6,1,6,6,0,true,5); shape(3,9,12,7,0,true,5)
+    elseif kind == "globe" then
+        shape(2,2,14,14,0,true,9); shape(6,2,6,14,0,true,6); shape(3,8,12,1.5)
+    elseif kind == "move" then
+        shape(2,8,14,2); shape(3,5,5,1.5,-45); shape(3,11,5,1.5,45); shape(10,5,5,1.5,45); shape(10,11,5,1.5,-45)
+    elseif kind == "folder" then
+        shape(2,5,14,10,0,true,2); shape(3,3,6,3,0,false,1)
+    elseif kind == "code" then
+        shape(2,6,6,1.5,-45); shape(2,10,6,1.5,45); shape(10,6,6,1.5,45); shape(10,10,6,1.5,-45)
+    elseif kind == "grid" then
+        for x=0,1 do for y=0,1 do shape(3+x*7,3+y*7,5,5,0,true,1) end end
+    else
+        for y=0,2 do shape(2,4+y*5,14,1.5); shape(5+(y%2)*5,2+y*5,3,5,0,false,1) end
+    end
+end
+
 for i, name in ipairs(categories) do
     local page = Instance.new("ScrollingFrame")
     page.Name = name
-    page.Size = UDim2.new(1, -60, 1, -60)
-    page.Position = UDim2.new(0, 30, 0, 58)
+    page.Size = UDim2.new(1, -40, 1, -84)
+    page.Position = UDim2.fromOffset(20, 76)
     page.BackgroundTransparency = 1
     page.BorderSizePixel = 0
     page.ScrollBarThickness = 4
     page.ScrollBarImageColor3 = CONFIG.Colors.Accent
-    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.CanvasSize = UDim2.new()
     page.AutomaticCanvasSize = Enum.AutomaticSize.Y
     page.Visible = (name == State.CurrentTab)
     page.Parent = UI.ContentArea
-
     local pagePadding = Instance.new("UIPadding")
     pagePadding.PaddingTop = UDim.new(0, 2)
     pagePadding.PaddingBottom = UDim.new(0, 10)
+    pagePadding.PaddingRight = UDim.new(0, 8)
     pagePadding.Parent = page
-
     local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 14)
+    layout.Padding = UDim.new(0, 8)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = page
-
     Pages[name] = page
     PageBasePositions[name] = page.Position
-
+    if i == 1 or i == 4 or i == 6 or i == 10 then
+        local group = Instance.new("TextLabel")
+        group.Size = UDim2.new(1,0,0,16)
+        group.BackgroundTransparency = 1
+        group.Font = Enum.Font.GothamMedium
+        group.TextSize = 10
+        group.TextColor3 = CONFIG.Colors.SubText
+        group.TextXAlignment = Enum.TextXAlignment.Left
+        group.Text = i == 1 and "  COMBAT" or i == 4 and "  VISUALS" or i == 6 and "  WORLD / PLAYER" or "  OTHER"
+        group.LayoutOrder = i*2-1
+        group.Parent = UI.TopTabBar
+    end
     local btn = Instance.new("TextButton")
     btn.Name = name
-    btn.Size = UDim2.fromOffset(78, 32)
-    btn.BackgroundColor3 = Color3.fromRGB(17, 18, 22)
+    btn.Size = UDim2.new(1,0,0,30)
+    btn.BackgroundColor3 = CONFIG.Colors.Accent
     btn.BackgroundTransparency = 1
-    btn.Text = name
+    btn.Text = "         " .. UI.TabMetadata[name][1]
     btn.Font = Enum.Font.GothamMedium
     btn.TextSize = 12
-    btn.TextColor3 = (name == State.CurrentTab) and CONFIG.Colors.Text or CONFIG.Colors.SubText
-    btn.TextXAlignment = Enum.TextXAlignment.Center
-    btn.TextYAlignment = Enum.TextYAlignment.Center
+    btn.TextColor3 = CONFIG.Colors.SubText
+    btn.TextXAlignment = Enum.TextXAlignment.Left
     btn.AutoButtonColor = false
     btn.Active = true
     btn.ZIndex = 10
-    btn.LayoutOrder = i
+    btn.LayoutOrder = i*2
     btn.Selectable = true
     btn.Parent = UI.TopTabBar
-    NewCorner(6, btn)
+    NewCorner(7, btn)
+    UI.DrawNavIcon(btn, UI.TabMetadata[name][3])
     SidebarButtons[name] = btn
 end
 
 local function RefreshTabVisuals()
+    UI.Indicator.Visible = false
     for tabName, tabButton in pairs(SidebarButtons) do
-        local selected = (tabName == State.CurrentTab)
+        local selected = tabName == State.CurrentTab
         Tween(tabButton, TI_FAST, {
             TextColor3 = selected and CONFIG.Colors.Text or CONFIG.Colors.SubText,
-            BackgroundColor3 = Color3.fromRGB(17, 18, 22),
-            BackgroundTransparency = 1,
+            BackgroundTransparency = selected and 0.35 or 1,
         })
     end
-    local currentButton = SidebarButtons[State.CurrentTab]
-    if currentButton then
-        Tween(UI.Indicator, TI_MED, {
-            Position = UDim2.fromOffset(
-                currentButton.AbsolutePosition.X - UI.MainFrame.AbsolutePosition.X,
-                UI.TopTabBar.AbsolutePosition.Y - UI.MainFrame.AbsolutePosition.Y + UI.TopTabBar.AbsoluteSize.Y - 3
-            ),
-            Size = UDim2.fromOffset(currentButton.AbsoluteSize.X, 2),
-        })
-    end
-    UI.TabTitle.Text = State.CurrentTab
+    local info = UI.TabMetadata[State.CurrentTab]
+    if info then UI.TabTitle.Text = info[1]; UI.TabDescription.Text = info[2] end
 end
 
 local function SwitchTab(name)
     if not Pages[name] or not SidebarButtons[name] then return end
     local previousPage = Pages[State.CurrentTab]
-    local nextPage = Pages[name]
-    if previousPage == nextPage then
-        RefreshTabVisuals()
-        return
-    end
-
-    previousPage.Visible = false
+    if previousPage then previousPage.Visible = false end
     State.CurrentTab = name
-    UI.TabTitle.Text = name
-    local basePos = PageBasePositions[name] or UDim2.new(0, 30, 0, 58)
-    nextPage.Position = UDim2.new(basePos.X.Scale, basePos.X.Offset + 14, basePos.Y.Scale, basePos.Y.Offset)
-    nextPage.Visible = true
-    Tween(nextPage, TI_MED, { Position = basePos })
+    UI.Search.Text = ""
+    Pages[name].Visible = true
     RefreshTabVisuals()
+    if UI.FilterFeatures then UI.FilterFeatures() end
 end
-
 for name, btn in pairs(SidebarButtons) do
     btn.MouseEnter:Connect(function()
-        Tween(btn, TI_FAST, { TextColor3 = CONFIG.Colors.Text, BackgroundTransparency = 0.92 })
+        if State.CurrentTab ~= name then Tween(btn, TI_FAST, {BackgroundTransparency = 0.88, TextColor3 = CONFIG.Colors.Text}) end
     end)
-    btn.MouseLeave:Connect(function()
-        local selected = (State.CurrentTab == name)
-        Tween(btn, TI_FAST, {
-            TextColor3 = selected and CONFIG.Colors.Text or CONFIG.Colors.SubText,
-            BackgroundTransparency = 1,
-        })
-    end)
-    btn.MouseButton1Click:Connect(function()
-        SwitchTab(name)
-    end)
+    btn.MouseLeave:Connect(RefreshTabVisuals)
+    btn.MouseButton1Click:Connect(function() SwitchTab(name) end)
 end
-
-task.defer(function()
-    RefreshTabVisuals()
-end)
+task.defer(RefreshTabVisuals)
 
 local ToggleRefs = {}
 local SliderRefs = {}
@@ -1399,7 +1471,8 @@ end
 
 local function CreateSectionLabel(parent, text, order)
     local row = Instance.new("Frame")
-    row.Size = UDim2.new(1, 0, 0, 36)
+    row.Name = "SectionHeader"
+    row.Size = UDim2.new(1, 0, 0, 28)
     row.BackgroundTransparency = 1
     row.BorderSizePixel = 0
     row.LayoutOrder = order or 1
@@ -1407,8 +1480,8 @@ local function CreateSectionLabel(parent, text, order)
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    title.Position = UDim2.fromOffset(0, 0)
-    title.Size = UDim2.new(1, -4, 0, 24)
+    title.Position = UDim2.fromOffset(12, 0)
+    title.Size = UDim2.new(1, -12, 0, 28)
     title.Font = Enum.Font.GothamBold
     title.TextSize = 12
     title.TextColor3 = CONFIG.Colors.SubText
@@ -1417,8 +1490,8 @@ local function CreateSectionLabel(parent, text, order)
     title.Parent = row
 
     local accent = Instance.new("Frame")
-    accent.Size = UDim2.fromOffset(24, 2)
-    accent.Position = UDim2.fromOffset(0, 30)
+    accent.Size = UDim2.fromOffset(3, 14)
+    accent.Position = UDim2.fromOffset(0, 7)
     accent.BackgroundColor3 = CONFIG.Colors.Accent
     accent.BorderSizePixel = 0
     accent.Parent = row
@@ -1453,8 +1526,8 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
     label.Parent = row
 
     local switchBG = Instance.new("Frame")
-    switchBG.Size = UDim2.fromOffset(16, 16)
-    switchBG.Position = UDim2.new(1, -30, 0.5, -8)
+    switchBG.Size = UDim2.fromOffset(30, 16)
+    switchBG.Position = UDim2.new(1, -44, 0.5, -8)
     switchBG.BackgroundColor3 = default and CONFIG.Colors.Accent or Color3.fromRGB(16, 16, 18)
     switchBG.BorderSizePixel = 0
     switchBG.Parent = row
@@ -1462,12 +1535,12 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
     NewStroke(switchBG, default and CONFIG.Colors.Accent or CONFIG.Colors.Stroke, 1, 0)
 
     local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(6, 6)
+    knob.Size = UDim2.fromOffset(10, 10)
     knob.AnchorPoint = Vector2.new(0.5, 0.5)
-    knob.Position = UDim2.fromScale(0.5, 0.5)
+    knob.Position = UDim2.new(default and 1 or 0, default and -8 or 8, 0.5, 0)
     knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     knob.BorderSizePixel = 0
-    knob.Visible = default
+    knob.Visible = true
     knob.Parent = switchBG
     NewCorner(99, knob)
 
@@ -1543,7 +1616,7 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
         state = v
         Tween(switchBG, TI_FAST, { BackgroundColor3 = state and CONFIG.Colors.Accent or Color3.fromRGB(16, 16, 18) })
         switchBG:FindFirstChildOfClass("UIStroke").Color = state and CONFIG.Colors.Accent or CONFIG.Colors.Stroke
-        knob.Visible = state
+        Tween(knob, TI_FAST, {Position = UDim2.new(state and 1 or 0, state and -8 or 8, 0.5, 0)})
         local shouldNotify = State.Features.Notifications or text == "Notifications"
         if (not skipCallback) and callback then
             local ok, err = pcall(callback, state)
@@ -2621,7 +2694,6 @@ local SavedMouseBehavior, SavedMouseIconEnabled
 local FreecamPosition = nil
 local FreecamYaw = 0
 local FreecamPitch = 0
-local FreecamSpeed = 55
 local FreecamSavedRootCFrame = nil
 local FreecamSavedRootAnchored = nil
 local FreecamSavedAutoRotate = nil
@@ -2767,7 +2839,8 @@ function EnableFreecam()
         if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.yAxis end
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
         if move.Magnitude > 0 then
-            local speed = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and FreecamSpeed * 3 or FreecamSpeed
+            local baseSpeed = math.clamp(tonumber(State.Sliders.FreecamSpeed) or 55, 10, 300)
+            local speed = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and baseSpeed * 3 or baseSpeed
             FreecamPosition += move.Unit * speed * dt
         end
         Camera.CameraType = Enum.CameraType.Scriptable
@@ -3983,6 +4056,7 @@ do
         State.Sliders.SkeletonHeadTargetSize = v
     end)
 
+    page = Pages.Radar
     CreateSectionLabel(page, "Radar", 23)
     CreateToggle(page, "Center Arrow Radar", State.Features.Radar, 24, function(v)
         State.Features.Radar = v
@@ -4047,6 +4121,7 @@ do
         State.Features.ShowFOV = v
     end, "ShowFOV", "Accent")
 
+    page = Pages.Triggerbot
     CreateSectionLabel(page, "Triggerbot", 16)
     CreateToggle(page, "Enable Triggerbot", false, 17, function(v)
         State.Features.Triggerbot = v
@@ -4084,6 +4159,7 @@ do
         State.Sliders.TriggerbotHitChance = v
     end)
 
+    page = Pages.Advanced
     CreateSectionLabel(page, "Silent Aim", 28)
     CreateToggle(page, "Enable Silent Aim", false, 29, function(v)
         State.Features.SilentAim = v
@@ -4197,25 +4273,30 @@ do
         State.Features.GodMode = v
         if v then EnableGodMode() else DisableGodMode() end
     end, "GodMode")
-    CreateToggle(page, "Freecam", false, 3, function(v)
-        State.Features.Freecam = v
-        if v then EnableFreecam() else DisableFreecam() end
-    end, "Freecam")
     CreateToggle(page, "ForceField", false, 4, function(v)
         State.Features.ForceField = v
         if v then EnableForceField() else DisableForceField() end
     end, "ForceField")
-    CreateSlider(page, "Camera FOV", 30, 120, State.Sliders.CameraFOV, 5, function(v)
-        State.Sliders.CameraFOV = v
-        if Camera then Camera.FieldOfView = v end
-    end)
     CreateActionButton(page, "Teleport to Spawn", 6, function()
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         local spawnPoint = Workspace:FindFirstChildWhichIsA("SpawnLocation", true)
         if hrp and spawnPoint then hrp.CFrame = spawnPoint.CFrame + Vector3.new(0, 5, 0) end
     end, "TeleportSpawn")
+    page = Pages.Camera
+    CreateSectionLabel(page, "Camera controls", 1)
+    CreateToggle(page, "Freecam", false, 3, function(v)
+        State.Features.Freecam = v
+        if v then EnableFreecam() else DisableFreecam() end
+    end, "Freecam")
+    CreateSlider(page, "Camera FOV", 30, 120, State.Sliders.CameraFOV, 5, function(v)
+        State.Sliders.CameraFOV = v
+        if Camera then Camera.FieldOfView = v end
+    end)
     CreateActionButton(page, "Teleport to Freecam camera", 7, TeleportToFreecamCamera, "FreecamTeleport")
+    UI.FreecamSpeedSlider = CreateSlider(page, "Freecam Speed (studs/s)", 10, 300, State.Sliders.FreecamSpeed, 4, function(v)
+        State.Sliders.FreecamSpeed = v
+    end)
 end
 
 do
@@ -5063,6 +5144,9 @@ local function ApplyConfig(cfg)
     for k, v in pairs(cfg.Sliders or {}) do
         State.Sliders[k] = v
     end
+    if UI.FreecamSpeedSlider and type(State.Sliders.FreecamSpeed) == "number" then
+        UI.FreecamSpeedSlider.Set(math.clamp(State.Sliders.FreecamSpeed, 10, 300))
+    end
     for k, v in pairs(cfg.Features or {}) do
         State.Features[k] = v
     end
@@ -5150,6 +5234,7 @@ do
         if v then FreecamStatusLabel.Visible = false end
     end, "HideFreecamBar")
 
+    page = Pages.Config
     CreateSectionLabel(page, "Configuration Profiles", 9)
 
     UI.ConfigNameInput = Instance.new("TextBox")
@@ -5296,7 +5381,7 @@ do
     end)
 
     task.defer(function() RefreshConfigList() end)
-    CreateActionButton(page, "Uninject / Unload", 12, UnloadMenu, "UnloadMenu")
+    CreateActionButton(Pages.Settings, "Uninject / Unload", 12, UnloadMenu, "UnloadMenu")
     CreateActionButton(page, "Reset all settings", 20, function()
         for _, t in ipairs(ToggleRefs) do t.ref.SetState(t.default) end
         for _, sref in ipairs(SliderRefs) do sref.ref.Set(sref.default) end
@@ -5315,6 +5400,85 @@ do
         pcall(function() ConfigStore.ClearRememberedKey() end)
         pcall(function() ConfigStore.SaveMeta() end)
     end, "ResetSettings")
+end
+
+-- Build two-column setting cards without changing their callbacks.
+do
+    local serial = 0
+    for name, page in pairs(Pages) do
+        local children = {}
+        for _, child in ipairs(page:GetChildren()) do
+            if child:IsA("GuiObject") then table.insert(children, child) end
+        end
+        table.sort(children, function(a,b) return a.LayoutOrder < b.LayoutOrder end)
+        local pending = nil
+        local function newPair()
+            serial += 1
+            local pair = Instance.new("Frame")
+            pair.Name = "SettingPair"
+            pair.BackgroundTransparency = 1
+            pair.Size = UDim2.new(1,0,0,0)
+            pair.AutomaticSize = Enum.AutomaticSize.Y
+            pair.LayoutOrder = serial
+            pair.Parent = page
+            local horizontal = Instance.new("UIListLayout")
+            horizontal.FillDirection = Enum.FillDirection.Horizontal
+            horizontal.SortOrder = Enum.SortOrder.LayoutOrder
+            horizontal.Padding = UDim.new(0,8)
+            horizontal.Parent = pair
+            return pair
+        end
+        for _, child in ipairs(children) do
+            if child.Name == "SectionHeader" or name == "Lua" or name == "Config" or child.Size.Y.Offset > 80 then
+                pending = nil
+                serial += 1
+                child.LayoutOrder = serial
+            else
+                if not pending then pending = newPair() end
+                local slot = Instance.new("Frame")
+                slot.Name = "SettingSlot"
+                slot.BackgroundTransparency = 1
+                slot.Size = UDim2.new(0.5,-4,0,0)
+                slot.AutomaticSize = Enum.AutomaticSize.Y
+                slot.LayoutOrder = #pending:GetChildren()
+                slot.Parent = pending
+                child.Parent = slot
+                if slot.LayoutOrder >= 2 then pending = nil end
+            end
+        end
+    end
+    function UI.FilterFeatures()
+        local page = Pages[State.CurrentTab]
+        if not page then return end
+        local q = string.lower(UI.Search.Text or "")
+        local function matches(node)
+            if q == "" then return true end
+            if node:IsA("TextLabel") or node:IsA("TextButton") or node:IsA("TextBox") then
+                if string.find(string.lower(node.Text or ""), q, 1, true) then return true end
+            end
+            for _, item in ipairs(node:GetDescendants()) do
+                if item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox") then
+                    if string.find(string.lower(item.Text or ""), q, 1, true) then return true end
+                end
+            end
+            return false
+        end
+        for _, row in ipairs(page:GetChildren()) do
+            if row.Name == "SettingPair" then
+                local any = false
+                for _, slot in ipairs(row:GetChildren()) do
+                    if slot.Name == "SettingSlot" then
+                        slot.Visible = matches(slot)
+                        any = any or slot.Visible
+                    end
+                end
+                row.Visible = any
+            elseif row:IsA("GuiObject") then
+                row.Visible = row.Name == "SectionHeader" or matches(row)
+            end
+        end
+    end
+    UI.Search:GetPropertyChangedSignal("Text"):Connect(UI.FilterFeatures)
 end
 
 local OpenMenu
