@@ -94,7 +94,10 @@ local State = {
         ChamsTeamColor = false,
         AimAssist = false,
         Aimbot = false,
-        AimbotAlwaysOn = false,
+        AimbotAlwaysOn = true,
+        AimSnap = true,
+        SkeletonScale = true,
+        LowPerformanceMode = false,
         AimbotUseCustomKey = false,
         AimbotPrediction = false,
         Triggerbot = false,
@@ -170,6 +173,12 @@ local State = {
         SkeletonJointSize = 6,
         SkeletonHeadSize = 10,
         SkeletonHeadTargetSize = 15,
+        VisualUpdateHz = 30,
+        VisibilityUpdateHz = 8,
+        UtilityUpdateHz = 4,
+        RadarUpdateHz = 15,
+        SkeletonGlowRange = 140,
+        SkeletonJointRange = 250,
     },
     Connections = {},
     ESPObjects = {},
@@ -271,22 +280,23 @@ KeyGate.Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 KeyGate.Frame = Instance.new("Frame")
 KeyGate.Frame.AnchorPoint = Vector2.new(0.5, 0.5)
 KeyGate.Frame.Position = UDim2.fromScale(0.5, 0.5)
-KeyGate.Frame.Size = UDim2.fromOffset(440, 310)
+KeyGate.Frame.Size = UDim2.fromOffset(740, 410)
 KeyGate.Frame.BackgroundColor3 = CONFIG.Colors.Background
 KeyGate.Frame.BackgroundTransparency = 0.02
 KeyGate.Frame.BorderSizePixel = 0
 KeyGate.Frame.Active = true
 KeyGate.Frame.ZIndex = 100
 KeyGate.Frame.Parent = KeyGate.Gui
-NewCorner(8, KeyGate.Frame)
+NewCorner(14, KeyGate.Frame)
 NewStroke(KeyGate.Frame, CONFIG.Colors.Stroke, 1, 0.1)
 
 KeyGate.Title = Instance.new("TextLabel")
 KeyGate.Title.BackgroundTransparency = 1
-KeyGate.Title.Position = UDim2.fromOffset(20, 18)
-KeyGate.Title.Size = UDim2.new(1, -40, 0, 30)
+KeyGate.Title.Position = UDim2.fromOffset(326, 77)
+KeyGate.Title.Size = UDim2.fromOffset(382, 34)
 KeyGate.Title.Font = Enum.Font.GothamBold
-KeyGate.Title.TextSize = 22
+KeyGate.Title.TextSize = 25
+KeyGate.Title.TextXAlignment = Enum.TextXAlignment.Left
 KeyGate.Title.TextColor3 = CONFIG.Colors.Text
 KeyGate.Title.Text = "License Verification"
 KeyGate.Title.ZIndex = 101
@@ -294,19 +304,20 @@ KeyGate.Title.Parent = KeyGate.Frame
 
 KeyGate.Subtitle = Instance.new("TextLabel")
 KeyGate.Subtitle.BackgroundTransparency = 1
-KeyGate.Subtitle.Position = UDim2.fromOffset(20, 52)
-KeyGate.Subtitle.Size = UDim2.new(1, -40, 0, 42)
+KeyGate.Subtitle.Position = UDim2.fromOffset(326, 114)
+KeyGate.Subtitle.Size = UDim2.fromOffset(382, 42)
 KeyGate.Subtitle.Font = Enum.Font.Gotham
 KeyGate.Subtitle.TextSize = 14
 KeyGate.Subtitle.TextColor3 = CONFIG.Colors.SubText
 KeyGate.Subtitle.TextWrapped = true
+KeyGate.Subtitle.TextXAlignment = Enum.TextXAlignment.Left
 KeyGate.Subtitle.Text = "Enter an access key. Each key is bound to one Roblox UserId for 24 hours after first use."
 KeyGate.Subtitle.ZIndex = 101
 KeyGate.Subtitle.Parent = KeyGate.Frame
 
 KeyGate.Input = Instance.new("TextBox")
-KeyGate.Input.Size = UDim2.new(1, -40, 0, 40)
-KeyGate.Input.Position = UDim2.fromOffset(20, 105)
+KeyGate.Input.Size = UDim2.fromOffset(382, 46)
+KeyGate.Input.Position = UDim2.fromOffset(326, 177)
 KeyGate.Input.BackgroundColor3 = CONFIG.Colors.Panel
 KeyGate.Input.BorderSizePixel = 0
 KeyGate.Input.ClearTextOnFocus = false
@@ -331,8 +342,8 @@ do
 end
 
 KeyGate.Button = Instance.new("TextButton")
-KeyGate.Button.Size = UDim2.new(1, -40, 0, 38)
-KeyGate.Button.Position = UDim2.fromOffset(20, 154)
+KeyGate.Button.Size = UDim2.fromOffset(382, 46)
+KeyGate.Button.Position = UDim2.fromOffset(326, 234)
 KeyGate.Button.BackgroundColor3 = CONFIG.Colors.Accent
 KeyGate.Button.BorderSizePixel = 0
 KeyGate.Button.AutoButtonColor = false
@@ -353,8 +364,8 @@ do
 end
 
 KeyGate.GetKeyButton = Instance.new("TextButton")
-KeyGate.GetKeyButton.Size = UDim2.new(0.5, -25, 0, 34)
-KeyGate.GetKeyButton.Position = UDim2.fromOffset(20, 198)
+KeyGate.GetKeyButton.Size = UDim2.fromOffset(186, 36)
+KeyGate.GetKeyButton.Position = UDim2.fromOffset(326, 290)
 KeyGate.GetKeyButton.BackgroundColor3 = CONFIG.Colors.Panel
 KeyGate.GetKeyButton.BorderSizePixel = 0
 KeyGate.GetKeyButton.AutoButtonColor = false
@@ -370,8 +381,8 @@ NewCorner(6, KeyGate.GetKeyButton)
 NewStroke(KeyGate.GetKeyButton, CONFIG.Colors.Stroke, 1, 0.2)
 
 KeyGate.UninjectButton = Instance.new("TextButton")
-KeyGate.UninjectButton.Size = UDim2.new(0.5, -25, 0, 34)
-KeyGate.UninjectButton.Position = UDim2.new(0.5, 5, 0, 198)
+KeyGate.UninjectButton.Size = UDim2.fromOffset(186, 36)
+KeyGate.UninjectButton.Position = UDim2.fromOffset(522, 290)
 KeyGate.UninjectButton.BackgroundColor3 = Color3.fromRGB(55, 35, 38)
 KeyGate.UninjectButton.BorderSizePixel = 0
 KeyGate.UninjectButton.AutoButtonColor = false
@@ -388,14 +399,64 @@ NewStroke(KeyGate.UninjectButton, CONFIG.Colors.Stroke, 1, 0.2)
 
 KeyGate.Status = Instance.new("TextLabel")
 KeyGate.Status.BackgroundTransparency = 1
-KeyGate.Status.Position = UDim2.fromOffset(20, 244)
-KeyGate.Status.Size = UDim2.new(1, -40, 0, 36)
+KeyGate.Status.Position = UDim2.fromOffset(326, 342)
+KeyGate.Status.Size = UDim2.fromOffset(382, 43)
+KeyGate.Status.TextWrapped = true
+KeyGate.Status.TextXAlignment = Enum.TextXAlignment.Left
 KeyGate.Status.Font = Enum.Font.Gotham
 KeyGate.Status.TextSize = 11
 KeyGate.Status.TextColor3 = CONFIG.Colors.SubText
 KeyGate.Status.Text = "Bound UserId: " .. tostring(LocalPlayer.UserId) .. "  |  Waiting for a key..."
 KeyGate.Status.ZIndex = 101
 KeyGate.Status.Parent = KeyGate.Frame
+
+do
+    local art = Instance.new("Frame")
+    art.Size = UDim2.fromOffset(280, 378)
+    art.Position = UDim2.fromOffset(16, 16)
+    art.BackgroundColor3 = Color3.new(1,1,1)
+    art.BorderSizePixel = 0
+    art.ClipsDescendants = true
+    art.ZIndex = 101
+    art.Parent = KeyGate.Frame
+    NewCorner(12, art)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new(Color3.fromRGB(57,30,95),Color3.fromRGB(14,15,28))
+    gradient.Rotation = 55
+    gradient.Parent = art
+    local function label(parent,text,x,y,w,h,size,color)
+        local l = Instance.new("TextLabel")
+        l.Position = UDim2.fromOffset(x,y); l.Size = UDim2.fromOffset(w,h)
+        l.Text = text; l.TextSize = size; l.Font = Enum.Font.GothamBold
+        l.TextColor3 = color; l.BackgroundTransparency = 1; l.ZIndex = 103
+        l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = parent
+        return l
+    end
+    for i=1,5 do
+        local ring = Instance.new("Frame")
+        ring.AnchorPoint = Vector2.new(0.5,0.5)
+        ring.Position = UDim2.fromOffset(145,151)
+        ring.Size = UDim2.fromOffset(52+i*33,52+i*33)
+        ring.Rotation = 45
+        ring.BackgroundTransparency = 1; ring.ZIndex = 102
+        ring.Parent = art; NewCorner(12,ring)
+        NewStroke(ring,Color3.fromRGB(175,133,250),1,0.35+i*0.08)
+    end
+    local logo = label(art,"B",101,102,90,90,64,Color3.fromRGB(239,225,255))
+    logo.TextXAlignment = Enum.TextXAlignment.Center
+    label(art,"BRAVOHACK",22,260,235,34,25,CONFIG.Colors.Text)
+    label(art,"LICENSE ACCESS",23,296,235,20,11,Color3.fromRGB(186,157,225))
+    label(art,"Account-bound verification",23,338,235,18,11,CONFIG.Colors.SubText)
+    label(KeyGate.Frame,"BRAVOHACK  /  ACCESS",326,33,382,24,12,CONFIG.Colors.Accent)
+    label(KeyGate.Frame,"LICENSE KEY",326,157,382,17,10,CONFIG.Colors.SubText)
+    local scale = Instance.new("UIScale")
+    scale.Parent = KeyGate.Frame
+    local function fit()
+        local cam = Workspace.CurrentCamera
+        if cam then scale.Scale = math.min(1, (cam.ViewportSize.X-32)/740, (cam.ViewportSize.Y-32)/410) end
+    end
+    fit()
+end
 
 local SubmitKey
 local RebindMenuToggle
@@ -454,7 +515,7 @@ UI.Title.Font = Enum.Font.GothamBold
 UI.Title.TextSize = 21
 UI.Title.TextColor3 = CONFIG.Colors.Text
 UI.Title.TextXAlignment = Enum.TextXAlignment.Left
-UI.Title.Text = "BRAVO / HACK"
+UI.Title.Text = "BRAVOHACK"
 UI.Title.Parent = UI.TopBar
 
 UI.VersionLabel = Instance.new("TextLabel")
@@ -1247,7 +1308,7 @@ for i, name in ipairs(categories) do
     btn.Size = UDim2.new(1,0,0,30)
     btn.BackgroundColor3 = CONFIG.Colors.Accent
     btn.BackgroundTransparency = 1
-    btn.Text = "         " .. UI.TabMetadata[name][1]
+    btn.Text = "            " .. UI.TabMetadata[name][1]
     btn.Font = Enum.Font.GothamMedium
     btn.TextSize = 12
     btn.TextColor3 = CONFIG.Colors.SubText
@@ -4056,6 +4117,16 @@ do
         State.Sliders.SkeletonHeadTargetSize = v
     end)
 
+    CreateToggle(page, "Distance-scaled skeleton", State.Features.SkeletonScale, 22, function(v)
+        State.Features.SkeletonScale = v
+    end, "SkeletonScale")
+    CreateSlider(page, "Skeleton glow range", 20, 1000, State.Sliders.SkeletonGlowRange, 23, function(v)
+        State.Sliders.SkeletonGlowRange = v
+    end)
+    CreateSlider(page, "Skeleton joint range", 20, 1000, State.Sliders.SkeletonJointRange, 24, function(v)
+        State.Sliders.SkeletonJointRange = v
+    end)
+
     page = Pages.Radar
     CreateSectionLabel(page, "Radar", 23)
     CreateToggle(page, "Center Arrow Radar", State.Features.Radar, 24, function(v)
@@ -4084,7 +4155,7 @@ do
         State.Features.Aimbot = v
         State.Features.AimAssist = v
     end, "AimbotToggle")
-    CreateToggle(page, "Always On", false, 4, function(v)
+    CreateToggle(page, "Always On", State.Features.AimbotAlwaysOn, 4, function(v)
         State.Features.AimbotAlwaysOn = v
     end, "AimbotAlwaysOn")
     CreateToggle(page, "Use Custom Activation Key", false, 5, function(v)
@@ -4102,7 +4173,10 @@ do
     CreateSlider(page, "Aimbot FOV (pixels)", 20, 1000, State.Sliders.AimFOV, 9, function(v)
         State.Sliders.AimFOV = v
     end)
-    CreateSlider(page, "Aimbot Smoothness", 0.05, 1, State.Sliders.AimSmoothness, 10, function(v)
+    CreateToggle(page, "Instant Snap", State.Features.AimSnap, 10, function(v)
+        State.Features.AimSnap = v
+    end, "AimSnap")
+    CreateSlider(page, "Aimbot Smoothness (snap off)", 0.05, 1, State.Sliders.AimSmoothness, 10, function(v)
         State.Sliders.AimSmoothness = v
     end, 2)
     CreateSlider(page, "Aimbot Max Distance", 50, 3000, State.Sliders.AimbotMaxDistance, 11, function(v)
@@ -5234,6 +5308,18 @@ do
         if v then FreecamStatusLabel.Visible = false end
     end, "HideFreecamBar")
 
+    CreateSectionLabel(page, "Performance", 20)
+    CreateToggle(page, "Low performance mode", State.Features.LowPerformanceMode, 21, function(v)
+        State.Features.LowPerformanceMode = v
+    end, "LowPerformanceMode")
+    CreateSlider(page, "Visual refresh rate (Hz)", 10, 60, State.Sliders.VisualUpdateHz, 22, function(v) State.Sliders.VisualUpdateHz = v end)
+    CreateSlider(page, "Visibility refresh rate (Hz)", 2, 20, State.Sliders.VisibilityUpdateHz, 23, function(v) State.Sliders.VisibilityUpdateHz = v end)
+    CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
+    CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
+    CreateActionButton(page, "Reset menu position", 26, function() UI.MainFrame.Position = UDim2.fromScale(0.5, 0.5) end)
+    CreateActionButton(page, "Clear feature search", 27, function() UI.Search.Text = "" end)
+    CreateActionButton(Pages.Camera, "Reset freecam speed", 8, function() UI.FreecamSpeedSlider.Set(55) end)
+
     page = Pages.Config
     CreateSectionLabel(page, "Configuration Profiles", 9)
 
@@ -5418,7 +5504,7 @@ do
             pair.Name = "SettingPair"
             pair.BackgroundTransparency = 1
             pair.Size = UDim2.new(1,0,0,0)
-            pair.AutomaticSize = Enum.AutomaticSize.Y
+            pair.AutomaticSize = Enum.AutomaticSize.None
             pair.LayoutOrder = serial
             pair.Parent = page
             local horizontal = Instance.new("UIListLayout")
@@ -5439,10 +5525,26 @@ do
                 slot.Name = "SettingSlot"
                 slot.BackgroundTransparency = 1
                 slot.Size = UDim2.new(0.5,-4,0,0)
-                slot.AutomaticSize = Enum.AutomaticSize.Y
+                slot.AutomaticSize = Enum.AutomaticSize.None
                 slot.LayoutOrder = #pending:GetChildren()
                 slot.Parent = pending
                 child.Parent = slot
+                local pair = pending
+                local function resizePair()
+                    local maxHeight = 0
+                    for _, sibling in ipairs(pair:GetChildren()) do
+                        if sibling.Name == "SettingSlot" then
+                            local card = sibling:FindFirstChildWhichIsA("GuiObject")
+                            local height = card and math.max(0, card.Size.Y.Offset) or 0
+                            sibling.Size = UDim2.new(0.5, -4, 0, height)
+                            if sibling.Visible then maxHeight = math.max(maxHeight, height) end
+                        end
+                    end
+                    pair.Size = UDim2.new(1,0,0,maxHeight)
+                end
+                child:GetPropertyChangedSignal("Size"):Connect(resizePair)
+                slot:GetPropertyChangedSignal("Visible"):Connect(resizePair)
+                resizePair()
                 if slot.LayoutOrder >= 2 then pending = nil end
             end
         end
@@ -5586,6 +5688,10 @@ UserInputService.InputBegan:Connect(function(input, gameProcessedEvent)
         return
     end
     if KeybindListening then return end
+    if State.MenuOpen and input.KeyCode == Enum.KeyCode.F and (UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)) then
+        UI.Search:CaptureFocus()
+        return
+    end
 
     if input.KeyCode == CONFIG.Keybinds.ToggleMenu then
         return
@@ -5695,7 +5801,7 @@ RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Val
     -- or RMB by default. An unrelated/stale keybind cannot activate the aimbot.
     local activationHeld = State.Features.AimbotAlwaysOn == true
     if not activationHeld then
-        if State.Features.AimbotUseCustomKey then
+        if State.Features.AimbotUseCustomKey and CONFIG.Keybinds.Aimbot then
             activationHeld = IsInputBindingDown(CONFIG.Keybinds.Aimbot)
         else
             activationHeld = IsInputBindingDown(Enum.UserInputType.MouseButton2)
@@ -5747,7 +5853,7 @@ RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Val
             local targetCFrame = CFrame.lookAt(cameraPosition, aimPosition, Camera.CFrame.UpVector)
             local smoothness = math.clamp(tonumber(State.Sliders.AimSmoothness) or 0.25, 0.01, 1)
             local alpha = 1 - (1 - smoothness) ^ (math.max(dt, 0) * 60)
-            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, alpha)
+            Camera.CFrame = State.Features.AimSnap and targetCFrame or Camera.CFrame:Lerp(targetCFrame, alpha)
         end
     end
 end)
@@ -5984,7 +6090,15 @@ RunService.Heartbeat:Connect(function(dt)
     end
     if not Camera then return end
 
-    if State.UpdateRadar then State.UpdateRadar() end
+    local now = os.clock()
+    local budget = State.Features.LowPerformanceMode
+    local timing = State.VisualTiming
+    if not timing then timing = {}; State.VisualTiming = timing end
+    local radarInterval = 1 / math.clamp(tonumber(State.Sliders.RadarUpdateHz) or 15, 5, 60)
+    if State.UpdateRadar and now >= (timing.Radar or 0) then
+        timing.Radar = now + (budget and math.max(radarInterval, 0.2) or radarInterval)
+        State.UpdateRadar()
+    end
 
     if State.Features.ShowFOV then
         local vp = Camera.ViewportSize
@@ -6005,13 +6119,13 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
 
-    if State.Features.ToolViewer then
-        RefreshToolViewer()
+    if now >= (timing.Utility or 0) then
+        timing.Utility = now + 1 / math.clamp(tonumber(State.Sliders.UtilityUpdateHz) or 4, 1, 15)
+        if State.Features.ToolViewer then RefreshToolViewer() end
+        if State.Features.InventoryView and State.UpdateInventoryView then State.UpdateInventoryView() end
     end
-
-    if State.Features.InventoryView then
-        State.UpdateInventoryView()
-    end
+    if now < (timing.Visuals or 0) then return end
+    timing.Visuals = now + 1 / (budget and 15 or math.clamp(tonumber(State.Sliders.VisualUpdateHz) or 30, 10, 60))
 
     if ShouldTrack() then
         local camPos = Camera.CFrame.Position
@@ -6028,8 +6142,28 @@ RunService.Heartbeat:Connect(function(dt)
                 local dist = (hrp.Position - camPos).Magnitude
                 local withinRange = dist <= State.Sliders.ESPDistance
 
-                local minX, minY, maxX, maxY = GetCharacterScreenBounds(char, Camera)
+                local minX, minY, maxX, maxY
+                if withinRange and (State.Features.BoxESP or State.Features.Healthbar) then
+                    minX, minY, maxX, maxY = GetCharacterScreenBounds(char, Camera)
+                end
                 local boundsVisible = withinRange and minX ~= nil
+                local scale = State.Features.SkeletonScale and math.clamp(35 / math.max(dist,35), 0.06, 1) or 1
+                local glowAllowed = State.Features.SkeletonGlow and not budget and dist <= State.Sliders.SkeletonGlowRange
+                local jointsAllowed = State.Features.SkeletonJoints and dist <= State.Sliders.SkeletonJointRange and not budget
+                local function scaled(n)
+                    return math.max(1, n * scale)
+                end
+                local function skeletonColor(part)
+                    if protected then return CONFIG.Colors.ProtectedESP end
+                    if not State.Features.SkeletonVisibilityCheck then return CONFIG.Colors.Skeleton end
+                    objs.SkeletonVisibilityCache = objs.SkeletonVisibilityCache or {}
+                    local entry = objs.SkeletonVisibilityCache[part]
+                    if not entry or now >= entry.Expires then
+                        entry = {Visible = AimTargetVisible(part, true), Expires = now + 1 / (budget and 3 or math.clamp(tonumber(State.Sliders.VisibilityUpdateHz) or 8, 2, 20))}
+                        objs.SkeletonVisibilityCache[part] = entry
+                    end
+                    return entry.Visible and CONFIG.Colors.SkeletonVisible or CONFIG.Colors.SkeletonHidden
+                end
                 if objs.BoxFrame then
                     objs.BoxFrame.Visible = State.Features.BoxESP and boundsVisible
                     if boundsVisible and State.Features.BoxESP then
@@ -6076,7 +6210,8 @@ RunService.Heartbeat:Connect(function(dt)
                     objs.Billboard.Enabled = false
                 end
 
-                if State.Features.SkeletonESP and ((#(objs.SkeletonSegments or {}) == 0) or not objs.SkeletonHead or not objs.SkeletonHead.Parent) and char.Parent then
+                if State.Features.SkeletonESP and withinRange and ((#(objs.SkeletonSegments or {}) == 0) or not objs.SkeletonHead or not objs.SkeletonHead.Parent) and char.Parent and now >= (objs.NextSkeletonRebuild or 0) then
+                    objs.NextSkeletonRebuild = now + 1
                     RebuildSkeleton(plr)
                 end
 
@@ -6090,17 +6225,17 @@ RunService.Heartbeat:Connect(function(dt)
                             local mousePos = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
                             local headScreen = Vector2.new(sh.X, sh.Y)
                             local cursorDistance = (headScreen - mousePos).Magnitude
-                            local headAligned = State.Features.HeadTargetIndicator and cursorDistance <= 14
+                            local headAligned = State.Features.HeadTargetIndicator and cursorDistance <= math.max(2, 14 * scale)
 
                             if headAligned then
-                                objs.SkeletonHead.Size = UDim2.fromOffset(State.Sliders.SkeletonHeadTargetSize, State.Sliders.SkeletonHeadTargetSize)
+                                objs.SkeletonHead.Size = UDim2.fromOffset(scaled(State.Sliders.SkeletonHeadTargetSize), scaled(State.Sliders.SkeletonHeadTargetSize))
                                 objs.SkeletonHead.BackgroundColor3 = CONFIG.Colors.HeadTarget
                             else
-                                objs.SkeletonHead.Size = UDim2.fromOffset(State.Sliders.SkeletonHeadSize, State.Sliders.SkeletonHeadSize)
+                                objs.SkeletonHead.Size = UDim2.fromOffset(scaled(State.Sliders.SkeletonHeadSize), scaled(State.Sliders.SkeletonHeadSize))
                                 if protected then
                                     objs.SkeletonHead.BackgroundColor3 = CONFIG.Colors.ProtectedESP
                                 elseif State.Features.SkeletonVisibilityCheck then
-                                    objs.SkeletonHead.BackgroundColor3 = AimTargetVisible(headPart, true) and CONFIG.Colors.SkeletonVisible or CONFIG.Colors.SkeletonHidden
+                                    objs.SkeletonHead.BackgroundColor3 = skeletonColor(headPart)
                                 else
                                     objs.SkeletonHead.BackgroundColor3 = CONFIG.Colors.Skeleton
                                 end
@@ -6135,23 +6270,23 @@ RunService.Heartbeat:Connect(function(dt)
                                 if protected then
                                     frame.BackgroundColor3 = CONFIG.Colors.ProtectedESP
                                 elseif State.Features.SkeletonVisibilityCheck then
-                                    frame.BackgroundColor3 = AimTargetVisible(b, true) and CONFIG.Colors.SkeletonVisible or CONFIG.Colors.SkeletonHidden
+                                    frame.BackgroundColor3 = skeletonColor(b)
                                 else
                                     frame.BackgroundColor3 = CONFIG.Colors.Skeleton
                                 end
                                 if glow then
                                     glow.BackgroundColor3 = frame.BackgroundColor3
-                                    glow.Visible = State.Features.SkeletonGlow
+                                    glow.Visible = glowAllowed
                                 end
-                                frame.Size = UDim2.fromOffset(math.max(1, State.Sliders.SkeletonThickness), length)
+                                frame.Size = UDim2.fromOffset(math.min(scaled(State.Sliders.SkeletonThickness), math.max(1, length * 0.25)), length)
                                 frame.Position = UDim2.fromOffset(midX, midY)
                                 frame.Rotation = rotation
                                 frame.Visible = true
                                 if glow then
-                                    glow.Size = UDim2.fromOffset(math.max(1, State.Sliders.SkeletonGlowThickness), length)
+                                    glow.Size = UDim2.fromOffset(math.min(scaled(State.Sliders.SkeletonGlowThickness), math.max(1, length * 0.45)), length)
                                     glow.Position = UDim2.fromOffset(midX, midY)
                                     glow.Rotation = rotation
-                                    glow.Visible = true
+                                    glow.Visible = glowAllowed
                                 end
                             else
                                 frame.Visible = false
@@ -6170,14 +6305,15 @@ RunService.Heartbeat:Connect(function(dt)
                 for _, joint in ipairs(objs.SkeletonJoints or {}) do
                     local part = char:FindFirstChild(joint.PartName)
                     local dot = joint.Frame
-                    if dot and part and part:IsA("BasePart") and State.Features.SkeletonESP and State.Features.SkeletonJoints and withinRange then
+                    if dot and part and part:IsA("BasePart") and State.Features.SkeletonESP and jointsAllowed and withinRange then
                         local sj, onScreen = Camera:WorldToViewportPoint(part.Position)
                         if onScreen and sj.Z > 0 then
                             dot.Position = UDim2.fromOffset(sj.X, sj.Y)
+                            dot.Size = UDim2.fromOffset(scaled(State.Sliders.SkeletonJointSize), scaled(State.Sliders.SkeletonJointSize))
                             if protected then
                                 dot.BackgroundColor3 = CONFIG.Colors.ProtectedESP
                             elseif State.Features.SkeletonVisibilityCheck then
-                                dot.BackgroundColor3 = AimTargetVisible(part, true) and CONFIG.Colors.SkeletonVisible or CONFIG.Colors.SkeletonHidden
+                                dot.BackgroundColor3 = skeletonColor(part)
                             else
                                 dot.BackgroundColor3 = CONFIG.Colors.Skeleton
                             end
