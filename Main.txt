@@ -432,6 +432,48 @@ KeyGate.Status.Text = "Bound UserId: " .. tostring(LocalPlayer.UserId) .. "  |  
 KeyGate.Status.ZIndex = 101
 KeyGate.Status.Parent = KeyGate.Frame
 
+-- Shared BRAVOHACK logo, rendered natively without downloading an image.
+function UI.CreateBrandLogo(parent, position, size, zIndex)
+    local mark = Instance.new("Frame")
+    mark.Name = "BravoBrandLogo"
+    mark.AnchorPoint = Vector2.new(0.5, 0.5)
+    mark.Position = position
+    mark.Size = UDim2.fromOffset(size, size)
+    mark.BackgroundTransparency = 1
+    mark.BorderSizePixel = 0
+    mark.ZIndex = zIndex
+    mark.Parent = parent
+
+    for i = 1, 5 do
+        local ring = Instance.new("Frame")
+        ring.AnchorPoint = Vector2.new(0.5, 0.5)
+        ring.Position = UDim2.fromScale(0.5, 0.5)
+        local dimension = (52 + i * 33) / 230
+        ring.Size = UDim2.fromScale(dimension, dimension)
+        ring.Rotation = 45
+        ring.BackgroundTransparency = 1
+        ring.BorderSizePixel = 0
+        ring.ZIndex = zIndex
+        ring.Parent = mark
+        NewCorner(math.max(2, math.round(size * 12 / 230)), ring)
+        NewStroke(ring, Color3.fromRGB(175,133,250), 1, 0.35 + i * 0.08)
+    end
+
+    local glyph = Instance.new("TextLabel")
+    glyph.Name = "Lettermark"
+    glyph.AnchorPoint = Vector2.new(0.5, 0.5)
+    glyph.Position = UDim2.fromScale(0.5, 0.483)
+    glyph.Size = UDim2.fromScale(0.4, 0.4)
+    glyph.BackgroundTransparency = 1
+    glyph.Font = Enum.Font.GothamBold
+    glyph.Text = "B"
+    glyph.TextSize = math.max(12, math.round(size * 64 / 230))
+    glyph.TextColor3 = Color3.fromRGB(239,225,255)
+    glyph.ZIndex = zIndex + 1
+    glyph.Parent = mark
+    return mark
+end
+
 do
     local art = Instance.new("Frame")
     art.Size = UDim2.fromOffset(280, 378)
@@ -454,18 +496,7 @@ do
         l.TextXAlignment = Enum.TextXAlignment.Left; l.Parent = parent
         return l
     end
-    for i=1,5 do
-        local ring = Instance.new("Frame")
-        ring.AnchorPoint = Vector2.new(0.5,0.5)
-        ring.Position = UDim2.fromOffset(145,151)
-        ring.Size = UDim2.fromOffset(52+i*33,52+i*33)
-        ring.Rotation = 45
-        ring.BackgroundTransparency = 1; ring.ZIndex = 102
-        ring.Parent = art; NewCorner(12,ring)
-        NewStroke(ring,Color3.fromRGB(175,133,250),1,0.35+i*0.08)
-    end
-    local logo = label(art,"B",101,102,90,90,64,Color3.fromRGB(239,225,255))
-    logo.TextXAlignment = Enum.TextXAlignment.Center
+    KeyGate.BrandLogo = UI.CreateBrandLogo(art, UDim2.fromOffset(145,151), 230, 102)
     label(art,"BRAVOHACK",22,260,235,34,25,CONFIG.Colors.Text)
     label(art,"LICENSE ACCESS",23,296,235,20,11,Color3.fromRGB(186,157,225))
     label(art,"Account-bound verification",23,338,235,18,11,CONFIG.Colors.SubText)
@@ -531,14 +562,15 @@ UI.TopBarMask.Parent = UI.TopBar
 
 UI.Title = Instance.new("TextLabel")
 UI.Title.BackgroundTransparency = 1
-UI.Title.Position = UDim2.new(0, 30, 0, 0)
-UI.Title.Size = UDim2.new(1, -250, 1, 0)
+UI.Title.Position = UDim2.new(0, 72, 0, 0)
+UI.Title.Size = UDim2.new(1, -292, 1, 0)
 UI.Title.Font = Enum.Font.GothamBold
 UI.Title.TextSize = 21
 UI.Title.TextColor3 = CONFIG.Colors.Text
 UI.Title.TextXAlignment = Enum.TextXAlignment.Left
 UI.Title.Text = "BRAVOHACK"
 UI.Title.Parent = UI.TopBar
+UI.BrandLogo = UI.CreateBrandLogo(UI.TopBar, UDim2.new(0, 39, 0.5, 0), 36, 3)
 
 UI.VersionLabel = Instance.new("TextLabel")
 UI.VersionLabel.Name = "VersionLabel"
