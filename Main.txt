@@ -13,6 +13,8 @@ local LocalPlayer = Players.LocalPlayer
 local PlayerGui    = LocalPlayer:WaitForChild("PlayerGui")
 local Camera        = Workspace.CurrentCamera
 
+pcall(function() if type(_G.__BravoHackStopSpinbot) == "function" then _G.__BravoHackStopSpinbot() end end)
+pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
 pcall(function() ContextActionService:UnbindAction("BravoHack_MenuToggle") end)
 pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
 pcall(function() RunService:UnbindFromRenderStep("BravoHackTriggerbot") end)
@@ -96,6 +98,11 @@ local State = {
         Aimbot = false,
         AimbotAlwaysOn = true,
         AimSnap = true,
+        AimTargetLock = true,
+        Spinbot = false,
+        SpinReverse = false,
+        SpinMovingOnly = false,
+        SpinPauseOnAim = true,
         SkeletonScale = true,
         LowPerformanceMode = false,
         AimbotUseCustomKey = false,
@@ -152,6 +159,9 @@ local State = {
         AimbotMaxDistance = 1000,
         AimbotHitChance = 100,
         AimbotPredictionAmount = 0.12,
+        AimScanHz = 30,
+        AimLockRelease = 1.3,
+        SpinSpeed = 360,
         TriggerbotFOV = 60,
         TriggerbotDelay = 0.05,
         TriggerbotCooldown = 0.12,
@@ -1142,6 +1152,8 @@ local function UninjectFromKeyGate()
     State.MenuOpen = false
     pcall(function() ContextActionService:UnbindAction("BravoHack_MenuToggle") end)
     pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
+    pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
+    pcall(function() if UI.StopSpinbot then UI.StopSpinbot() end end)
     pcall(function() RunService:UnbindFromRenderStep("BravoHackTriggerbot") end)
     pcall(function() RunService:UnbindFromRenderStep("DeveloperFreecam") end)
     pcall(function() if KeyGate.Gui then KeyGate.Gui:Destroy() end end)
@@ -1201,7 +1213,7 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
+local categories = {"Combat", "Triggerbot", "Advanced", "Spinbot", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
@@ -1210,6 +1222,7 @@ UI.TabMetadata = {
     Combat = {"Aim Assistance", "Activation, targeting and camera response", "target"},
     Triggerbot = {"Triggerbot", "Trigger activation and timing", "target"},
     Advanced = {"Advanced", "Additional combat options", "sliders"},
+    Spinbot = {"Spinbot", "Character rotation and speed", "radar"},
     Visuals = {"Visuals", "Player overlays and appearance", "eye"},
     Radar = {"Radar", "Radar display and range", "radar"},
     Movement = {"Movement", "Character movement settings", "move"},
@@ -1291,7 +1304,7 @@ for i, name in ipairs(categories) do
     layout.Parent = page
     Pages[name] = page
     PageBasePositions[name] = page.Position
-    if i == 1 or i == 4 or i == 6 or i == 10 then
+    if name == "Combat" or name == "Visuals" or name == "Movement" or name == "Misc" then
         local group = Instance.new("TextLabel")
         group.Size = UDim2.new(1,0,0,16)
         group.BackgroundTransparency = 1
@@ -1299,13 +1312,13 @@ for i, name in ipairs(categories) do
         group.TextSize = 10
         group.TextColor3 = CONFIG.Colors.SubText
         group.TextXAlignment = Enum.TextXAlignment.Left
-        group.Text = i == 1 and "  COMBAT" or i == 4 and "  VISUALS" or i == 6 and "  WORLD / PLAYER" or "  OTHER"
+        group.Text = name == "Combat" and "  COMBAT" or name == "Visuals" and "  VISUALS" or name == "Movement" and "  WORLD / PLAYER" or "  OTHER"
         group.LayoutOrder = i*2-1
         group.Parent = UI.TopTabBar
     end
     local btn = Instance.new("TextButton")
     btn.Name = name
-    btn.Size = UDim2.new(1,0,0,30)
+    btn.Size = UDim2.new(1,0,0,28)
     btn.BackgroundColor3 = CONFIG.Colors.Accent
     btn.BackgroundTransparency = 1
     btn.Text = "            " .. UI.TabMetadata[name][1]
@@ -4195,6 +4208,36 @@ do
         State.Features.ShowFOV = v
     end, "ShowFOV", "Accent")
 
+    CreateToggle(page, "Keep target locked", State.Features.AimTargetLock, 16, function(v)
+        State.Features.AimTargetLock = v
+    end, "AimTargetLock")
+    CreateSlider(page, "Target scan rate (Hz)", 10, 60, State.Sliders.AimScanHz, 17, function(v)
+        State.Sliders.AimScanHz = v
+    end)
+    CreateSlider(page, "Lock release FOV multiplier", 1, 2, State.Sliders.AimLockRelease, 18, function(v)
+        State.Sliders.AimLockRelease = v
+    end, 2)
+
+    page = Pages.Spinbot
+    CreateSectionLabel(page, "Rotation", 1)
+    UI.SpinToggle = CreateToggle(page, "Enable Spinbot", State.Features.Spinbot, 2, function(v)
+        State.Features.Spinbot = v
+        if not v and UI.StopSpinbot then UI.StopSpinbot() end
+    end, "Spinbot")
+    UI.SpinSpeedSlider = CreateSlider(page, "Spin speed (degrees/sec)", 45, 1440, State.Sliders.SpinSpeed, 3, function(v)
+        State.Sliders.SpinSpeed = v
+    end)
+    CreateToggle(page, "Reverse direction", State.Features.SpinReverse, 4, function(v)
+        State.Features.SpinReverse = v
+    end, "SpinReverse")
+    CreateToggle(page, "Only while moving", State.Features.SpinMovingOnly, 5, function(v)
+        State.Features.SpinMovingOnly = v
+    end, "SpinMovingOnly")
+    CreateToggle(page, "Pause while aiming", State.Features.SpinPauseOnAim, 6, function(v)
+        State.Features.SpinPauseOnAim = v
+    end, "SpinPauseOnAim")
+    CreateActionButton(page, "Reset spin speed", 7, function() UI.SpinSpeedSlider.Set(360) end)
+
     page = Pages.Triggerbot
     CreateSectionLabel(page, "Triggerbot", 16)
     CreateToggle(page, "Enable Triggerbot", false, 17, function(v)
@@ -5056,7 +5099,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -5101,7 +5144,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -5193,7 +5236,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -5224,6 +5267,8 @@ local function ApplyConfig(cfg)
     for k, v in pairs(cfg.Features or {}) do
         State.Features[k] = v
     end
+    if UI.SpinSpeedSlider then UI.SpinSpeedSlider.Set(math.clamp(tonumber(State.Sliders.SpinSpeed) or 360, 45, 1440)) end
+    if UI.SpinToggle then UI.SpinToggle.SetState(State.Features.Spinbot == true, true) end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
@@ -5244,6 +5289,8 @@ local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
     pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
+    pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
+    pcall(function() if UI.StopSpinbot then UI.StopSpinbot() end end)
     pcall(function() if FOVCircle then FOVCircle.Visible = false end end)
     pcall(function()
         for _, objs in pairs(State.ESPObjects) do
@@ -5792,71 +5839,145 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
-RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Value + 1, function(dt)
-    Camera = Workspace.CurrentCamera
-    if not (State.Features.Aimbot or State.Features.AimAssist) or not Camera then return end
-    if not State.KeyAuthorized or State.Features.Freecam or State.Features.Spectate or KeybindListening or UserInputService:GetFocusedTextBox() then return end
-
-    -- Activation is deterministic: Always On, the configured custom key,
-    -- or RMB by default. An unrelated/stale keybind cannot activate the aimbot.
-    local activationHeld = State.Features.AimbotAlwaysOn == true
-    if not activationHeld then
+-- Independent camera aim controller. Acquisition is rate-limited; camera updates every frame.
+do
+    local aim = {Player = nil, Part = nil, NextScan = 0, Camera = nil}
+    State.AimController = aim
+    local function clear()
+        aim.Player = nil
+        aim.Part = nil
+        aim.NextScan = 0
+        aim.Active = false
+        aim.Visible = nil
+    end
+    local function activation()
+        if not State.KeyAuthorized or _G.__BravoHackUnloaded or State.Features.Freecam or State.Features.Spectate then return false end
+        if not (State.Features.AimAssist or State.Features.Aimbot) or KeybindListening or UserInputService:GetFocusedTextBox() then return false end
+        local own = LocalPlayer.Character
+        local humanoid = own and own:FindFirstChildOfClass("Humanoid")
+        if not humanoid or humanoid.Health <= 0 then return false end
+        if State.Features.AimbotAlwaysOn then return true end
         if State.Features.AimbotUseCustomKey and CONFIG.Keybinds.Aimbot then
-            activationHeld = IsInputBindingDown(CONFIG.Keybinds.Aimbot)
-        else
-            activationHeld = IsInputBindingDown(Enum.UserInputType.MouseButton2)
+            return IsInputBindingDown(CONFIG.Keybinds.Aimbot)
         end
+        return IsInputBindingDown(Enum.UserInputType.MouseButton2)
     end
-    if not activationHeld then return end
-
-    if State.Sliders.AimbotHitChance < 100 and math.random(1, 100) > State.Sliders.AimbotHitChance then
-        return
+    local function candidate(player, camera, center, radius, maxDistance)
+        if not player or player == LocalPlayer or player.Parent ~= Players or IsProtectedPlayer(player) then return nil end
+        if State.Features.TeamCheck and IsSameTeam(player) then return nil end
+        local character = player.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not humanoid or humanoid.Health <= 0 then return nil end
+        local part = GetAimTargetPart(character)
+        if not part or not part.Parent then return nil end
+        local distance = (part.Position - camera.CFrame.Position).Magnitude
+        if distance > maxDistance then return nil end
+        local point, visible = camera:WorldToViewportPoint(part.Position)
+        if not visible or point.Z <= 0 then return nil end
+        local offset = (Vector2.new(point.X, point.Y) - center).Magnitude
+        if offset > radius then return nil end
+        return part, offset
     end
-
-    local viewportSize = Camera.ViewportSize
-    if viewportSize.X <= 0 or viewportSize.Y <= 0 then return end
-    local viewportCenter = Vector2.new(viewportSize.X * 0.5, viewportSize.Y * 0.5)
-    local nearestPart, nearestScreenDist = nil, math.huge
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            local char = plr.Character
-            local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-            local targetPart = GetAimTargetPart(char)
-            local protected = IsProtectedPlayer(plr)
-            local sameTeam = IsSameTeam(plr)
-            if humanoid and humanoid.Health > 0 and targetPart and not protected and (not State.Features.TeamCheck or not sameTeam) and AimTargetVisible(targetPart) then
-                local distance = (targetPart.Position - Camera.CFrame.Position).Magnitude
-                if distance <= State.Sliders.AimbotMaxDistance then
-                    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
-                    if onScreen and screenPos.Z > 0 then
-                        local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - viewportCenter).Magnitude
-                        if screenDist <= State.Sliders.AimFOV and screenDist < nearestScreenDist then
-                            nearestPart = targetPart
-                            nearestScreenDist = screenDist
-                        end
-                    end
+    local function acquire(camera, center, radius, maxDistance)
+        local bestPlayer, bestPart, bestScore = nil, nil, math.huge
+        for _, player in ipairs(Players:GetPlayers()) do
+            local part, score = candidate(player, camera, center, radius, maxDistance)
+            if part and score < bestScore and AimTargetVisible(part, State.Features.WallCheck) then
+                bestPlayer, bestPart, bestScore = player, part, score
+            end
+        end
+        return bestPlayer, bestPart
+    end
+    RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Last.Value - 1, function(dt)
+        local camera = Workspace.CurrentCamera
+        if not camera or not activation() then
+            if aim.Active or aim.Part then clear() end
+            return
+        end
+        Camera = camera
+        if aim.Camera ~= camera then clear(); aim.Camera = camera end
+        aim.Active = true
+        local size = camera.ViewportSize
+        if size.X <= 0 or size.Y <= 0 then clear(); return end
+        local center = size * 0.5
+        local radius = math.clamp(tonumber(State.Sliders.AimFOV) or 350, 20, 1000)
+        local maxDistance = math.clamp(tonumber(State.Sliders.AimbotMaxDistance) or 1000, 50, 3000)
+        local now = os.clock()
+        local release = State.Features.AimTargetLock and math.clamp(tonumber(State.Sliders.AimLockRelease) or 1.3,1,2) or 1
+        local lockedPart = aim.Player and candidate(aim.Player,camera,center,radius*release,maxDistance)
+        if not lockedPart then aim.Player=nil; aim.Part=nil end
+        if now >= aim.NextScan then
+            aim.NextScan = now + 1 / math.clamp(tonumber(State.Sliders.AimScanHz) or 30,10,60)
+            if lockedPart and State.Features.AimTargetLock and AimTargetVisible(lockedPart, State.Features.WallCheck) then
+                aim.Part = lockedPart
+            else
+                aim.Player, aim.Part = acquire(camera,center,radius,maxDistance)
+                local chance = math.clamp(tonumber(State.Sliders.AimbotHitChance) or 100,1,100)
+                if aim.Part and chance < 100 and math.random(1,100)>chance then
+                    aim.Player=nil; aim.Part=nil
                 end
             end
         end
-    end
-
-    if nearestPart then
-        local aimPosition = nearestPart.Position
+        local target = aim.Part
+        if not target or not target.Parent then return end
+        local position = target.Position
         if State.Features.AimbotPrediction then
-            local velocity = nearestPart.AssemblyLinearVelocity
-            aimPosition = aimPosition + velocity * State.Sliders.AimbotPredictionAmount
+            position += target.AssemblyLinearVelocity * math.clamp(tonumber(State.Sliders.AimbotPredictionAmount) or 0.12,0,0.5)
         end
-        local cameraPosition = Camera.CFrame.Position
-        local direction = aimPosition - cameraPosition
-        if direction.Magnitude > 0.001 then
-            local targetCFrame = CFrame.lookAt(cameraPosition, aimPosition, Camera.CFrame.UpVector)
-            local smoothness = math.clamp(tonumber(State.Sliders.AimSmoothness) or 0.25, 0.01, 1)
-            local alpha = 1 - (1 - smoothness) ^ (math.max(dt, 0) * 60)
-            Camera.CFrame = State.Features.AimSnap and targetCFrame or Camera.CFrame:Lerp(targetCFrame, alpha)
+        local origin = camera.CFrame.Position
+        if (position-origin).Magnitude <= 0.001 then return end
+        local destination = CFrame.lookAt(origin,position)
+        if State.Features.AimSnap then
+            camera.CFrame = destination
+        else
+            local response = math.clamp(tonumber(State.Sliders.AimSmoothness) or 0.25,0.01,1)
+            local alpha = 1-(1-response)^math.clamp(dt*60,0,6)
+            camera.CFrame = camera.CFrame:Lerp(destination,alpha)
         end
+        aim.Visible = true
+    end)
+end
+
+-- Local character rotation controller with automatic cleanup on disable or respawn.
+do
+    local savedHumanoid, savedAutoRotate, savedRoot, yaw
+    local function stop()
+        if savedHumanoid and savedHumanoid.Parent and savedAutoRotate ~= nil then
+            savedHumanoid.AutoRotate = savedAutoRotate
+        end
+        savedHumanoid=nil; savedAutoRotate=nil; savedRoot=nil; yaw=nil
     end
-end)
+    UI.StopSpinbot = stop
+    _G.__BravoHackStopSpinbot = stop
+    RunService:BindToRenderStep("BravoHackSpinbot", Enum.RenderPriority.Character.Value + 1, function(dt)
+        if not State.Features.Spinbot or not State.KeyAuthorized or _G.__BravoHackUnloaded or State.Features.Freecam or State.Features.Fly or State.Features.Spectate then
+            if savedHumanoid then stop() end
+            return
+        end
+        if State.Features.SpinPauseOnAim and State.AimController and State.AimController.Active and State.AimController.Part then
+            if savedHumanoid then stop() end
+            return
+        end
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not humanoid or humanoid.Health<=0 or humanoid.SeatPart or not root or root.Anchored or (State.Features.SpinMovingOnly and humanoid.MoveDirection.Magnitude<0.05) then
+            if savedHumanoid then stop() end
+            return
+        end
+        if savedHumanoid ~= humanoid or savedRoot ~= root then
+            stop()
+            savedHumanoid=humanoid; savedAutoRotate=humanoid.AutoRotate; savedRoot=root
+            local _, angle = root.CFrame:ToOrientation()
+            yaw=angle
+        end
+        humanoid.AutoRotate=false
+        local direction = State.Features.SpinReverse and -1 or 1
+        local speed = math.clamp(tonumber(State.Sliders.SpinSpeed) or 360,45,1440)
+        yaw=(yaw+math.rad(speed)*math.clamp(dt,0,0.1)*direction)%(2*math.pi)
+        root.CFrame=CFrame.new(root.Position)*CFrame.Angles(0,yaw,0)
+    end)
+end
 
 function PerformTriggerClick()
     if typeof(mouse1click) == "function" then
