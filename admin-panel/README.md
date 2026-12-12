@@ -7,12 +7,12 @@ A localhost-only dashboard for key administration and reviewing key activations.
 - Generate 1–50 keys in one request.
 - Choose validity of 24 hours, 7 days, 30 days, or 90 days, starting at the key's first claim.
 - List legacy keys from `Keys.txt` and newer private D1-backed keys.
-- Show key status, bound Roblox UserId, claim time, and expiry time.
+- Show key status, installation binding label or legacy Roblox UserId, claim time, and expiry time.
 - Revoke keys.
-- Search keys and key claims; open the Roblox profile associated with a numerical UserId.
+- Search keys and binding labels; open a Roblox profile for legacy numerical UserIds.
 - Keep the Cloudflare admin token on the Node.js server rather than sending it to the browser.
 
-The Players page shows **key claims**, not every script execution. A client that never authenticates is not detectable through this panel. It does not add IP, hardware, or device tracking.
+The Players page shows **key claims**, not every script execution. A client that never authenticates is not detectable through this panel. New claims use a hash of a randomly generated local installation ID, not hardware serials or a hardware fingerprint. Existing claims retain their original account binding. Deploy the updated Worker before claiming new keys; older clients can validate legacy claims but cannot create new claims without an installation ID.
 
 ## Requirements
 
