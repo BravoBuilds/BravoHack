@@ -4009,7 +4009,7 @@ do
     CreateToggle(page, "Enable Aim Assist", State.Features.Aimbot or State.Features.AimAssist, 3, function(v)
         State.Features.Aimbot = v
         State.Features.AimAssist = v
-    end, "Aimbot")
+    end, "AimbotToggle")
     CreateToggle(page, "Always On", false, 4, function(v)
         State.Features.AimbotAlwaysOn = v
     end, "AimbotAlwaysOn")
@@ -4901,7 +4901,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -4946,7 +4946,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -5038,7 +5038,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -5522,18 +5522,19 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
-RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Value + 1, function()
-    Camera = Workspace.CurrentCamera or Camera
+RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Value + 1, function(dt)
+    Camera = Workspace.CurrentCamera
     if not (State.Features.Aimbot or State.Features.AimAssist) or not Camera then return end
+    if not State.KeyAuthorized or State.Features.Freecam or State.Features.Spectate or KeybindListening or UserInputService:GetFocusedTextBox() then return end
 
     -- Activation is deterministic: Always On, the configured custom key,
     -- or RMB by default. An unrelated/stale keybind cannot activate the aimbot.
     local activationHeld = State.Features.AimbotAlwaysOn == true
     if not activationHeld then
         if State.Features.AimbotUseCustomKey then
-            activationHeld = State.Input.AimbotKey == true or IsInputBindingDown(CONFIG.Keybinds.Aimbot)
+            activationHeld = IsInputBindingDown(CONFIG.Keybinds.Aimbot)
         else
-            activationHeld = State.Input.RMB == true or IsInputBindingDown(Enum.UserInputType.MouseButton2)
+            activationHeld = IsInputBindingDown(Enum.UserInputType.MouseButton2)
         end
     end
     if not activationHeld then return end
@@ -5555,8 +5556,7 @@ RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Val
             local protected = IsProtectedPlayer(plr)
             local sameTeam = IsSameTeam(plr)
             if humanoid and humanoid.Health > 0 and targetPart and not protected and (not State.Features.TeamCheck or not sameTeam) and AimTargetVisible(targetPart) then
-                local localRoot = char:FindFirstChild("HumanoidRootPart")
-                local distance = localRoot and (localRoot.Position - Camera.CFrame.Position).Magnitude or math.huge
+                local distance = (targetPart.Position - Camera.CFrame.Position).Magnitude
                 if distance <= State.Sliders.AimbotMaxDistance then
                     local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
                     if onScreen and screenPos.Z > 0 then
@@ -5582,7 +5582,8 @@ RunService:BindToRenderStep("CheatMenuAimAssist", Enum.RenderPriority.Camera.Val
         if direction.Magnitude > 0.001 then
             local targetCFrame = CFrame.lookAt(cameraPosition, aimPosition, Camera.CFrame.UpVector)
             local smoothness = math.clamp(tonumber(State.Sliders.AimSmoothness) or 0.25, 0.01, 1)
-            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, smoothness)
+            local alpha = 1 - (1 - smoothness) ^ (math.max(dt, 0) * 60)
+            Camera.CFrame = Camera.CFrame:Lerp(targetCFrame, alpha)
         end
     end
 end)
