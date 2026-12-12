@@ -143,7 +143,7 @@ local State = {
         RadarTeamCheck = true,
     },
     Sliders = {
-        ESPDistance = 300,
+        ESPDistance = 1000,
         AimFOV = 350,
         AimSmoothness = 0.25,
         AimbotMaxDistance = 1000,
@@ -2825,7 +2825,15 @@ local function TeleportToFreecamCamera()
     hrp.CFrame = targetCFrame
 
     FreecamSavedRootCFrame = targetCFrame
-    hrp.Anchored = true
+    State.Features.Freecam = false
+    DisableFreecam()
+    FreecamStatusLabel.Visible = false
+    for _, toggle in ipairs(ToggleRefs) do
+        if toggle.name == "Freecam" then
+            toggle.ref.SetState(false, true)
+            break
+        end
+    end
 
     if Notify then Notify("Freecam", "Teleported to camera position.", true) end
 end
@@ -3913,7 +3921,7 @@ do
         State.Features.Tracers = v
         RefreshTracking()
     end, "Tracers", "Tracer")
-    CreateSlider(page, "Max ESP distance", 50, 1000, State.Sliders.ESPDistance, 6, function(v)
+    CreateSlider(page, "Max ESP distance", 50, 5000, State.Sliders.ESPDistance, 6, function(v)
         State.Sliders.ESPDistance = v
     end)
 
