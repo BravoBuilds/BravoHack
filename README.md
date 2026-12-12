@@ -47,7 +47,7 @@ BravoHack is a modular Roblox Lua cheat menu designed for an executor/client-sid
 | World | Fullbright, fog control, gravity, camera FOV and time controls |
 | Utility | Player List, Chat Log, Tool Viewer, Spectate |
 | Config | Named JSON configs with persistent executor storage |
-| Key system | Server-authoritative key claims bound to Roblox UserId, with expiry tracking |
+| Key system | Server-authoritative new key claims bound to a local installation ID, with expiry tracking |
 | Admin | Localhost key manager, private key creation, revocation and activation list |
 | Lua | GitHub module browser and runtime |
 | Modules | Built-in `InventoryView.lua` example |
@@ -340,7 +340,7 @@ The Get Key flow references the repository's:
 Keys.txt
 ```
 
-The client sends its Roblox UserId as part of a key claim. A successful claim is stored by the Cloudflare Worker in D1, and the menu footer shows the remaining time returned by the key API.
+New keys bind to a randomly generated installation ID stored locally at `BravoHack/installation.id`. The Worker stores its SHA-256 hash in D1; existing account-bound claims remain valid for their original Roblox UserId. This is installation binding, not hardware fingerprinting: separate executor storage or deleting/copying the ID can change or transfer the binding. Deploy the updated Worker before claiming new keys. The menu footer shows the remaining time returned by the API.
 
 ---
 
@@ -349,14 +349,14 @@ The client sends its Roblox UserId as part of a key claim. A successful claim is
 The `admin-panel/` folder contains a local web dashboard for administering access keys.
 
 - Generate 24-hour, 7-day, 30-day or 90-day keys.
-- Review key status, bound UserIds, claim times and expiry times.
+- Review key status, installation labels or legacy account IDs, claim times and expiry times.
 - Revoke access keys and search activation records.
 - New keys are stored in Cloudflare D1 instead of being written to the public `Keys.txt` file.
 - The admin token stays server-side in a local Node.js process; it is never shipped to the browser.
 
 Follow [admin-panel/README.md](admin-panel/README.md) to set the Cloudflare Worker secret, deploy the updated Worker and start the site at `http://127.0.0.1:4173`.
 
-**Scope limitation:** the Players page displays users who have claimed a key. It cannot know that a script was started without authentication, and it does not silently track IP addresses, devices or gameplay. Revocation blocks future authorizations; it does not forcibly close already-open client menus.
+**Scope limitation:** the Players page displays users who have claimed a key. It cannot know that a script was started without authentication, and it does not collect hardware serial numbers or gameplay telemetry. New claims use pseudonymous installation labels. Revocation blocks future authorizations; it does not forcibly close already-open client menus.
 
 --- 
 
