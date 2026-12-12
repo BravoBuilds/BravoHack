@@ -13,6 +13,7 @@ local LocalPlayer = Players.LocalPlayer
 local PlayerGui    = LocalPlayer:WaitForChild("PlayerGui")
 local Camera        = Workspace.CurrentCamera
 
+pcall(function() if type(_G.__BravoHackRestoreVisualSettings) == "function" then _G.__BravoHackRestoreVisualSettings() end end)
 pcall(function() if type(_G.__BravoHackRestoreThirdPerson) == "function" then _G.__BravoHackRestoreThirdPerson() end end)
 pcall(function() if type(_G.__BravoHackStopSpinbot) == "function" then _G.__BravoHackStopSpinbot() end end)
 pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
@@ -356,7 +357,7 @@ KeyGate.Subtitle.TextSize = 14
 KeyGate.Subtitle.TextColor3 = CONFIG.Colors.SubText
 KeyGate.Subtitle.TextWrapped = true
 KeyGate.Subtitle.TextXAlignment = Enum.TextXAlignment.Left
-KeyGate.Subtitle.Text = "Enter an access key. Each key is bound to one Roblox UserId for 24 hours after first use."
+KeyGate.Subtitle.Text = "Enter your license key. New keys are linked to this installation, not your Roblox account."
 KeyGate.Subtitle.ZIndex = 101
 KeyGate.Subtitle.Parent = KeyGate.Frame
 
@@ -451,7 +452,7 @@ KeyGate.Status.TextXAlignment = Enum.TextXAlignment.Left
 KeyGate.Status.Font = Enum.Font.Gotham
 KeyGate.Status.TextSize = 11
 KeyGate.Status.TextColor3 = CONFIG.Colors.SubText
-KeyGate.Status.Text = "Bound UserId: " .. tostring(LocalPlayer.UserId) .. "  |  Waiting for a key..."
+KeyGate.Status.Text = "Waiting for license verification..."
 KeyGate.Status.ZIndex = 101
 KeyGate.Status.Parent = KeyGate.Frame
 
@@ -522,7 +523,7 @@ do
     KeyGate.BrandLogo = UI.CreateBrandLogo(art, UDim2.fromOffset(145,151), 230, 102)
     label(art,"BRAVOHACK",22,260,235,34,25,CONFIG.Colors.Text)
     label(art,"LICENSE ACCESS",23,296,235,20,11,Color3.fromRGB(186,157,225))
-    label(art,"Account-bound verification",23,338,235,18,11,CONFIG.Colors.SubText)
+    label(art,"Installation-bound verification",23,338,235,18,11,CONFIG.Colors.SubText)
     label(KeyGate.Frame,"BRAVOHACK  /  ACCESS",326,33,382,24,12,CONFIG.Colors.Accent)
     label(KeyGate.Frame,"LICENSE KEY",326,157,382,17,10,CONFIG.Colors.SubText)
     local scale = Instance.new("UIScale")
@@ -893,6 +894,27 @@ local function GetRequestFunction()
     return nil
 end
 
+-- A persistent, random installation token; no hardware serials or machine fingerprint.
+local function GetInstallationID()
+    if type(readfile)~="function" or type(writefile)~="function" then return nil end
+    local path="BravoHack/installation.id"
+    local function valid(value)
+        if type(value)~="string" then return false end
+        return #value==36 and value:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")~=nil
+    end
+    local ok,stored=pcall(readfile,path)
+    if ok and valid(stored) then return string.lower(stored) end
+    if ok and stored~="" then return nil end
+    if type(makefolder)=="function" then pcall(makefolder,"BravoHack") end
+    local generated=string.lower(game:GetService("HttpService"):GenerateGUID(false))
+    if not valid(generated) then return nil end
+    local written=pcall(writefile,path,generated)
+    if not written then return nil end
+    local confirmed,readback=pcall(readfile,path)
+    if confirmed and valid(readback) then return string.lower(readback) end
+    return nil
+end
+
 local function AuthorizeKeyWithAPI(key)
     local requestFn = GetRequestFunction()
     if not requestFn then
@@ -903,7 +925,8 @@ local function AuthorizeKeyWithAPI(key)
     local okEncode, body = pcall(function()
         return HttpService:JSONEncode({
             key = tostring(key),
-            userId = tostring(LocalPlayer.UserId),
+            userId = tostring(LocalPlayer.UserId), -- legacy account-bound keys only
+            deviceId = GetInstallationID(),
         })
     end)
 
@@ -976,10 +999,9 @@ local function AuthorizeKeyWithAPI(key)
             end
         end
 
-        if data.claimed == true then
-            return true, "Access granted. Key is now bound to your Roblox UserId for 24 hours.", expiryTimestamp
-        end
-        return true, "Access granted. Key is already bound to your Roblox UserId.", expiryTimestamp
+        local installation=data.bindingType=="installation"
+        State.LicenseBinding=installation and "installation" or "account"
+        return true, installation and "Access granted. License bound to this installation." or "Access granted. Legacy account-bound license.", expiryTimestamp
     end
 
     if statusCode == 404 and data.error == "INVALID_KEY" then
@@ -987,7 +1009,11 @@ local function AuthorizeKeyWithAPI(key)
     end
 
     if statusCode == 409 and data.error == "KEY_ALREADY_USED" then
-        return false, "This key is already bound to another Roblox UserId."
+        return false, data.bindingType=="installation" and "This key belongs to another installation." or "This key belongs to another Roblox account."
+    end
+
+    if statusCode == 400 and (data.error=="DEVICE_ID_REQUIRED" or data.error=="INVALID_DEVICE_ID") then
+        return false, "This license requires writable local installation storage. Do not delete installation.id."
     end
 
     if statusCode == 410 and data.error == "KEY_EXPIRED" then
@@ -1131,7 +1157,7 @@ SubmitKey = function()
         return
     end
 
-    KeyGate.Status.Text = "Access granted. Key bound to UserId " .. tostring(LocalPlayer.UserId) .. "."
+    KeyGate.Status.Text = message or "Access granted."
     KeyGate.Status.TextColor3 = CONFIG.Colors.Green
     KeyGate.Button.Text = "Unlocked"
     if State.Features.AutoRememberKey and ConfigStore and ConfigStore.SaveRememberedKey then
@@ -1241,12 +1267,12 @@ task.spawn(function()
             local valid, message, expiresAt = AuthorizeKeyWithAPI(remembered)
             if valid then
                 KeyGate.Input.Text = remembered
-                KeyGate.Status.Text = "Remembered key accepted for UserId " .. tostring(LocalPlayer.UserId) .. "."
+                KeyGate.Status.Text = message or "Remembered license accepted."
                 KeyGate.Status.TextColor3 = CONFIG.Colors.Green
                 OpenAuthorizedMenu(expiresAt)
             else
                 ClearRememberedKeyFile()
-                KeyGate.Status.Text = message or "Remembered key is no longer valid for this UserId."
+                KeyGate.Status.Text = message or "Remembered license is no longer valid."
                 KeyGate.Status.TextColor3 = CONFIG.Colors.Red
             end
         end
@@ -6145,6 +6171,10 @@ do
     UI.PerformanceSliders.VisibilityUpdateHz=CreateSlider(page, "Visibility refresh rate (Hz)", 2, 20, State.Sliders.VisibilityUpdateHz, 23, function(v) State.Sliders.VisibilityUpdateHz = v end)
     UI.PerformanceSliders.UtilityUpdateHz=CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
     UI.PerformanceSliders.RadarUpdateHz=CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
+    _G.__BravoHackRestoreVisualSettings=function()
+        UI.RestorePerformance()
+        if UI.RestoreSkybox then UI.RestoreSkybox() end
+    end
     function UI.SyncPerformance()
         for key,ref in pairs(UI.PerformanceToggles) do ref.SetState(State.Features[key]==true,true) end
         for key,ref in pairs(UI.PerformanceSliders) do ref.Set(State.Sliders[key]) end
@@ -6335,8 +6365,12 @@ do
             if Notify then Notify("Config","Invalid settings JSON.",true) end return
         end
         local clean={Sliders={},Features={},Keybinds={},ProtectedPlayers=State.ProtectedPlayers}
+        local ranges={CrosshairStyle={1,15},CrosshairSize={3,48},CrosshairThickness={1,8},CrosshairGap={0,20},CrosshairOpacity={10,100},CrosshairRotation={0,360},CrosshairSpinSpeed={10,720},CrosshairRGBSpeed={1,10},CrosshairRed={0,255},CrosshairGreen={0,255},CrosshairBlue={0,255},ParticleReduction={0,100},VisualUpdateHz={10,60},VisibilityUpdateHz={2,20},UtilityUpdateHz={1,15},RadarUpdateHz={5,60},FreecamSpeed={10,300},ThirdPersonDistance={4,25},WalkSpeed={16,200},JumpPower={50,300},JumpHeight={1,50},SprintSpeed={16,200},SlowWalkSpeed={2,16},MovementRefreshHz={2,30},FlySpeed={10,300},FlyBoostMultiplier={1,4},SpinSpeed={45,1440},AimFOV={20,1000},AimSmoothness={0.05,1},AimbotMaxDistance={50,3000},AimbotHitChance={1,100},AimbotPredictionAmount={0,0.5},AimScanHz={10,60},AimLockRelease={1,2},SilentAimFOV={20,1000},SilentAimHitChance={1,100},SilentAimPredictionAmount={0,0.5},TriggerbotFOV={5,300},TriggerbotDelay={0,0.5},TriggerbotCooldown={0.05,1},TriggerbotHitChance={1,100},CameraFOV={30,120},UIScale={0.7,1.3},ESPDistance={50,5000},Gravity={0,400},TimeOfDay={0,24},SkeletonThickness={1,6},SkeletonGlowThickness={2,12},SkeletonJointSize={2,14},SkeletonHeadSize={4,20},SkeletonHeadTargetSize={8,28},SkeletonGlowRange={20,1000},SkeletonJointRange={20,1000},RadarRange={1,5000},RadarSize={25,250}}
         for key,value in pairs(data.Sliders) do
-            if type(State.Sliders[key])=="number" and type(value)=="number" and value==value and math.abs(value)<100000 then clean.Sliders[key]=value end
+            if type(State.Sliders[key])=="number" and type(value)=="number" and value==value and math.abs(value)<100000 then
+                local range=ranges[key]
+                if range then clean.Sliders[key]=math.clamp(value,range[1],range[2]) end
+            end
         end
         for key,value in pairs(data.Features) do
             if type(State.Features[key])=="boolean" and type(value)=="boolean" and key~="AutoRememberKey" and key~="AutoLoadConfig" then clean.Features[key]=value end
@@ -6344,7 +6378,8 @@ do
         for key,value in pairs(type(data.Keybinds)=="table" and data.Keybinds or {}) do
             if key~="ToggleMenu" and type(value)=="string" then clean.Keybinds[key]=value end
         end
-        local restored=ConfigStore.Restore(clean)
+        local decoded,restored=pcall(ConfigStore.Restore,clean)
+        if not decoded or not restored then if Notify then Notify("Config","Invalid config values.",true) end return end
         restored.ProtectedPlayers=State.ProtectedPlayers
         local applied,err=pcall(ApplyConfig,restored)
         if Notify then Notify("Config",applied and "Imported settings. Save the selected profile to keep them." or "Import failed: "..tostring(err),true) end
