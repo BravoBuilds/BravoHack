@@ -13,6 +13,7 @@ local LocalPlayer = Players.LocalPlayer
 local PlayerGui    = LocalPlayer:WaitForChild("PlayerGui")
 local Camera        = Workspace.CurrentCamera
 
+pcall(function() if type(_G.__BravoHackRestoreThirdPerson) == "function" then _G.__BravoHackRestoreThirdPerson() end end)
 pcall(function() if type(_G.__BravoHackStopSpinbot) == "function" then _G.__BravoHackStopSpinbot() end end)
 pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
 pcall(function() ContextActionService:UnbindAction("BravoHack_MenuToggle") end)
@@ -126,6 +127,7 @@ local State = {
         Fly = false,
         GodMode = false,
         Freecam = false,
+        ForceThirdPerson = false,
         RemoveFog = false,
         Fullbright = false,
         ChatLog = false,
@@ -184,6 +186,7 @@ local State = {
         MovementRefreshHz = 10,
         JumpHeight = 7.2,
         CameraFOV = 70,
+        ThirdPersonDistance = 8,
         FreecamSpeed = 55,
         TimeOfDay = 14,
         Gravity = 196.2,
@@ -2972,6 +2975,50 @@ local function FocusRobloxChat()
     return false
 end
 
+-- Third-person zoom controller: preserve original settings and avoid taking over freecam.
+do
+    local saved
+    local nextUpdate = 0
+    function UI.RestoreThirdPerson()
+        if not saved then return end
+        local original = saved
+        saved = nil
+        LocalPlayer.CameraMaxZoomDistance = math.max(LocalPlayer.CameraMaxZoomDistance, original.Min, original.Max)
+        LocalPlayer.CameraMinZoomDistance = original.Min
+        LocalPlayer.CameraMaxZoomDistance = original.Max
+        LocalPlayer.CameraMode = original.Mode
+    end
+    _G.__BravoHackRestoreThirdPerson = UI.RestoreThirdPerson
+
+    function UI.UpdateThirdPerson(immediate)
+        if not State.Features.ForceThirdPerson or not State.KeyAuthorized or _G.__BravoHackUnloaded then
+            if saved then UI.RestoreThirdPerson() end
+            return
+        end
+        if State.Features.Freecam or State.Features.Spectate then return end
+        local now = os.clock()
+        if not immediate and now < nextUpdate then return end
+        nextUpdate = now + 0.1
+        if not saved then
+            saved = {
+                Mode = LocalPlayer.CameraMode,
+                Min = LocalPlayer.CameraMinZoomDistance,
+                Max = LocalPlayer.CameraMaxZoomDistance,
+            }
+        end
+        local distance = math.clamp(tonumber(State.Sliders.ThirdPersonDistance) or 8, 4, 25)
+        if LocalPlayer.CameraMode ~= Enum.CameraMode.Classic then
+            LocalPlayer.CameraMode = Enum.CameraMode.Classic
+        end
+        if LocalPlayer.CameraMaxZoomDistance < distance then
+            LocalPlayer.CameraMaxZoomDistance = distance
+        end
+        if LocalPlayer.CameraMinZoomDistance ~= distance then
+            LocalPlayer.CameraMinZoomDistance = distance
+        end
+    end
+end
+
 function EnableFreecam()
     Camera = Workspace.CurrentCamera or Camera
     if not Camera then return end
@@ -4705,6 +4752,15 @@ do
     UI.FreecamSpeedSlider = CreateSlider(page, "Freecam Speed (studs/s)", 10, 300, State.Sliders.FreecamSpeed, 4, function(v)
         State.Sliders.FreecamSpeed = v
     end)
+    CreateSectionLabel(page, "Third person", 10)
+    UI.ThirdPersonToggle = CreateToggle(page, "Force Third Person", State.Features.ForceThirdPerson, 11, function(v)
+        State.Features.ForceThirdPerson = v
+        UI.UpdateThirdPerson(true)
+    end, "ForceThirdPerson")
+    UI.ThirdPersonSlider = CreateSlider(page, "Third person minimum distance", 4, 25, State.Sliders.ThirdPersonDistance, 12, function(v)
+        State.Sliders.ThirdPersonDistance = v
+        UI.UpdateThirdPerson(true)
+    end)
 end
 
 do
@@ -5390,7 +5446,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -5435,7 +5491,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -5527,7 +5583,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -5568,6 +5624,9 @@ local function ApplyConfig(cfg)
     if UI.SpinSpeedSlider then UI.SpinSpeedSlider.Set(math.clamp(tonumber(State.Sliders.SpinSpeed) or 360, 45, 1440)) end
     if UI.SpinToggle then UI.SpinToggle.SetState(State.Features.Spinbot == true, true) end
     if UI.SyncRageControls then UI.SyncRageControls() end
+    if UI.ThirdPersonSlider then UI.ThirdPersonSlider.Set(math.clamp(tonumber(State.Sliders.ThirdPersonDistance) or 8, 4, 25)) end
+    if UI.ThirdPersonToggle then UI.ThirdPersonToggle.SetState(State.Features.ForceThirdPerson == true, true) end
+    if UI.UpdateThirdPerson then UI.UpdateThirdPerson(true) end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
@@ -5587,6 +5646,7 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
+    pcall(function() if UI.RestoreThirdPerson then UI.RestoreThirdPerson() end end)
     pcall(function() if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end end)
     pcall(function() DisableFly() end)
     pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
@@ -6501,6 +6561,7 @@ local fpsAccum, fpsFrames = 0, 0
 RunService.Heartbeat:Connect(function(dt)
     if Unloaded or _G.__BravoHackUnloaded then return end
     if State.UpdateMovement then State.UpdateMovement() end
+    if UI.UpdateThirdPerson then UI.UpdateThirdPerson(false) end
 
     fpsAccum += dt
     fpsFrames += 1
