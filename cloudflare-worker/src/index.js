@@ -185,7 +185,7 @@ async function handleAdmin(request, env, url) {
         used: !!claim,
         expired,
         revoked: entry.revoked,
-        userId: claim ? String(claim.user_id) : null,
+        ...adminBinding(claim?.user_id),
         claimedAt: claim ? claim.claimed_at : null,
         expiresAt: claim ? getExpiry(claim.claimed_at, entry.durationMs) : null,
         createdAt: entry.createdAt,
@@ -261,6 +261,26 @@ async function handleAdmin(request, env, url) {
   return adminJson({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
 }
 
+function bindingType(owner) {
+  return String(owner || "").startsWith("device:") ? "installation" : "account";
+}
+
+async function deviceOwner(deviceId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deviceId));
+  return "device:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function publicBinding(owner) {
+  if (!owner) return { bindingType: null, userId: null };
+  return { bindingType: bindingType(owner), userId: bindingType(owner) === "account" ? String(owner) : null };
+}
+
+function adminBinding(owner) {
+  if (!owner) return { bindingType: null, userId: null, deviceLabel: null };
+  const b = publicBinding(owner);
+  return { ...b, deviceLabel: b.bindingType === "installation" ? "Installation " + String(owner).slice(7, 19) : null };
+}
+
 async function handlePost(request, env) {
   let body;
   try {
@@ -274,10 +294,12 @@ async function handlePost(request, env) {
     ? body.userId.trim()
     : String(body?.userId ?? "").trim();
 
+  const deviceId = typeof body?.deviceId === "string" ? body.deviceId.trim().toLowerCase() : "";
   if (!key) return json({ ok: false, error: "MISSING_KEY" }, 400);
-  if (!/^\d{1,20}$/.test(userId)) {
-    return json({ ok: false, error: "INVALID_USER_ID" }, 400);
+  if (deviceId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(deviceId)) {
+    return json({ ok: false, error: "INVALID_DEVICE_ID" }, 400);
   }
+  const owner = deviceId ? await deviceOwner(deviceId) : null;
 
   const keyInfo = await getKeyInfo(key, env);
   if (keyInfo === null) return json({ ok: false, error: "KEY_SOURCE_UNAVAILABLE" }, 503);
@@ -300,11 +322,18 @@ async function handlePost(request, env) {
     }, 410);
   }
 
+  if (!existing && !owner) {
+    return json({ ok: false, error: "DEVICE_ID_REQUIRED" }, 400);
+  }
   const claimedAt = new Date().toISOString();
-  await env.DB
-    .prepare("INSERT OR IGNORE INTO key_claims (key, user_id, claimed_at) VALUES (?, ?, ?)")
-    .bind(canonicalKey, userId, claimedAt)
-    .run();
+  let created = false;
+  if (!existing) {
+    const inserted = await env.DB
+      .prepare("INSERT OR IGNORE INTO key_claims (key, user_id, claimed_at) VALUES (?, ?, ?)")
+      .bind(canonicalKey, owner, claimedAt)
+      .run();
+    created = Number(inserted.meta?.changes || 0) > 0;
+  }
 
   const row = await env.DB
     .prepare("SELECT user_id, claimed_at FROM key_claims WHERE key = ?")
@@ -313,8 +342,9 @@ async function handlePost(request, env) {
 
   if (!row) return json({ ok: false, error: "DATABASE_ERROR" }, 500);
 
-  if (String(row.user_id) !== userId) {
-    return json({ ok: false, error: "KEY_ALREADY_USED", userId: String(row.user_id) }, 409);
+  const expectedOwner = bindingType(row.user_id) === "installation" ? owner : userId;
+  if (!expectedOwner || String(row.user_id) !== expectedOwner) {
+    return json({ ok: false, error: "KEY_ALREADY_USED", bindingType: bindingType(row.user_id) }, 409);
   }
 
   if (isExpired(row.claimed_at, durationMs)) {
@@ -327,9 +357,9 @@ async function handlePost(request, env) {
 
   return json({
     ok: true,
-    claimed: !existing,
+    claimed: created,
     key: canonicalKey,
-    userId,
+    ...publicBinding(row.user_id),
     claimedAt: row.claimed_at,
     expiresAt: getExpiry(row.claimed_at, durationMs),
     permanent: durationMs == null,
@@ -389,6 +419,7 @@ async function handleGet(request, env) {
       valid: true,
       used: false,
       userId: null,
+      bindingType: null,
       duration: keyInfo.durationMs == null ? "Permanent" : durationLabel(keyInfo.durationMs),
       durationMs: keyInfo.durationMs,
       durationHours: keyInfo.durationMs == null ? null : keyInfo.durationMs / 3600000,
@@ -401,7 +432,7 @@ async function handleGet(request, env) {
     valid: !expired,
     used: true,
     expired,
-    userId: String(row.user_id),
+    ...publicBinding(row.user_id),
     claimedAt: row.claimed_at,
     expiresAt: getExpiry(row.claimed_at, keyInfo.durationMs),
     permanent: keyInfo.durationMs == null,
