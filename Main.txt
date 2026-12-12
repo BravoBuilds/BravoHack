@@ -115,6 +115,9 @@ local State = {
         TriggerbotWallCheck = true,
         TriggerbotUseCrosshair = true,
         ShowFOV = false,
+        CustomCrosshair = false,
+        CrosshairOutline = true,
+        CrosshairCenterDot = false,
         InfiniteJump = false,
         LoopWalkSpeed = false,
         LoopJumpPower = false,
@@ -163,6 +166,15 @@ local State = {
     Sliders = {
         ESPDistance = 1000,
         AimFOV = 350,
+        CrosshairStyle = 1,
+        CrosshairSize = 14,
+        CrosshairThickness = 2,
+        CrosshairGap = 4,
+        CrosshairOpacity = 100,
+        CrosshairRed = 255,
+        CrosshairGreen = 255,
+        CrosshairBlue = 255,
+        CrosshairRotation = 0,
         AimSmoothness = 0.25,
         AimbotMaxDistance = 1000,
         AimbotHitChance = 100,
@@ -1051,6 +1063,7 @@ local function OpenAuthorizedMenu(expiresAt)
     State.KeyAuthorized = true
     State.MenuOpen = true
     _G.__BravoHackKeyAuthorized = true
+    if UI.RefreshCrosshair then UI.RefreshCrosshair() end
 
     if UI.ScreenGui and UI.ScreenGui.Parent ~= PlayerGui then
         UI.ScreenGui.Parent = PlayerGui
@@ -1264,7 +1277,7 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
+local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
@@ -1276,6 +1289,7 @@ UI.TabMetadata = {
     Rage = {"Rage", "Combat presets and advanced controls", "target"},
     Spinbot = {"Spinbot", "Character rotation and speed", "radar"},
     Visuals = {"Visuals", "Player overlays and appearance", "eye"},
+    Crosshair = {"Crosshair", "Custom reticles and appearance", "target"},
     Radar = {"Radar", "Radar display and range", "radar"},
     Movement = {"Movement", "Character movement settings", "move"},
     Player = {"Player", "Character utilities", "person"},
@@ -4648,6 +4662,256 @@ do
 end
 
 
+-- Crosshair display only: no input automation or per-frame drawing.
+do
+    local page = Pages.Crosshair
+    local names = {"Classic", "Dot", "Ring", "X", "T", "Diamond", "Square", "Star of David", "Hooked cross", "Four-point star", "Chevron", "Circle + dot", "Eight-point star", "Brackets", "Pinwheel"}
+    local roots = {}
+    local function root(parent)
+        local frame = Instance.new("Frame")
+        frame.Name = "CrosshairDisplay"
+        frame.AnchorPoint = Vector2.new(0.5,0.5)
+        frame.Position = UDim2.fromScale(0.5,0.5)
+        frame.Size = UDim2.fromOffset(1,1)
+        frame.BackgroundTransparency = 1
+        frame.BorderSizePixel = 0
+        frame.ZIndex = 95
+        frame.Parent = parent
+        table.insert(roots, frame)
+        return frame
+    end
+    local overlay = root(UI.Overlay)
+    overlay.Visible = false
+    UI.CrosshairOverlay = overlay
+    CreateSectionLabel(page,"Crosshair",1)
+    local preview = Instance.new("Frame")
+    preview.Name = "CrosshairPreview"
+    preview.Size = UDim2.new(1,0,0,180)
+    preview.BackgroundColor3 = Color3.fromRGB(11,10,17)
+    preview.BorderSizePixel = 0
+    preview.LayoutOrder = 2
+    preview.ClipsDescendants = true
+    preview.Parent = page
+    NewCorner(10,preview)
+    NewStroke(preview,CONFIG.Colors.Stroke,1,0.2)
+    root(preview)
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency=1
+    title.Position=UDim2.fromOffset(12,9)
+    title.Size=UDim2.new(1,-24,0,20)
+    title.Font=Enum.Font.GothamMedium
+    title.TextSize=12
+    title.TextColor3=CONFIG.Colors.SubText
+    title.TextXAlignment=Enum.TextXAlignment.Left
+    title.Parent=preview
+
+    local buttons = {}
+    local function redraw()
+        local index=math.clamp(math.floor(tonumber(State.Sliders.CrosshairStyle) or 1),1,#names)
+        local size=math.clamp(tonumber(State.Sliders.CrosshairSize) or 14,3,48)
+        local gap=math.clamp(tonumber(State.Sliders.CrosshairGap) or 4,0,20)
+        local thick=math.clamp(tonumber(State.Sliders.CrosshairThickness) or 2,1,8)
+        local opacity=math.clamp(tonumber(State.Sliders.CrosshairOpacity) or 100,10,100)/100
+        local color=Color3.fromRGB(math.clamp(State.Sliders.CrosshairRed,0,255),math.clamp(State.Sliders.CrosshairGreen,0,255),math.clamp(State.Sliders.CrosshairBlue,0,255))
+        local outline=State.Features.CrosshairOutline
+        local radians=math.rad(tonumber(State.Sliders.CrosshairRotation) or 0)
+        local function rotate(x,y)
+            return x*math.cos(radians)-y*math.sin(radians), x*math.sin(radians)+y*math.cos(radians)
+        end
+        for _,frame in ipairs(roots) do
+            frame:ClearAllChildren()
+            local function segment(x1,y1,x2,y2)
+                x1,y1=rotate(x1,y1)
+                x2,y2=rotate(x2,y2)
+                local dx,dy=x2-x1,y2-y1
+                local length=math.sqrt(dx*dx+dy*dy)
+                local angle=math.deg(math.atan2(dy,dx))
+                local function bar(w,h,c,z)
+                    local obj=Instance.new("Frame")
+                    obj.AnchorPoint=Vector2.new(0.5,0.5)
+                    obj.Position=UDim2.fromOffset((x1+x2)/2,(y1+y2)/2)
+                    obj.Size=UDim2.fromOffset(w,h)
+                    obj.Rotation=angle
+                    obj.BackgroundColor3=c
+                    obj.BackgroundTransparency=1-opacity
+                    obj.BorderSizePixel=0
+                    obj.ZIndex=z
+                    obj.Parent=frame
+                end
+                if outline then bar(length+thick+2,thick+2,Color3.new(0,0,0),95) end
+                bar(length+thick,thick,color,96)
+            end
+            local function dot()
+                segment(0,0,0,0)
+            end
+            local function polygon(count,radius,phase,step)
+                for i=0,count-1 do
+                    local a=phase+i*math.pi*2/count
+                    local b=phase+((i+(step or 1))%count)*math.pi*2/count
+                    segment(math.cos(a)*radius,math.sin(a)*radius,math.cos(b)*radius,math.sin(b)*radius)
+                end
+            end
+            local extent=gap+size
+            if index==1 or index==5 then
+                segment(-extent,0,-gap,0);segment(gap,0,extent,0);segment(0,gap,0,extent)
+                if index==1 then segment(0,-extent,0,-gap) end
+            elseif index==2 then dot()
+            elseif index==3 or index==12 then
+                local ring=Instance.new("Frame")
+                ring.AnchorPoint=Vector2.new(0.5,0.5)
+                ring.Position=UDim2.fromOffset(0,0)
+                ring.Size=UDim2.fromOffset(extent*2,extent*2)
+                ring.BackgroundTransparency=1
+                ring.BorderSizePixel=0
+                ring.ZIndex=96
+                ring.Parent=frame
+                NewCorner(9999,ring)
+                if outline then
+                    local shadow=ring:Clone()
+                    shadow.ZIndex=95
+                    shadow.Parent=frame
+                    NewStroke(shadow,Color3.new(0,0,0),thick+2,1-opacity)
+                end
+                NewStroke(ring,color,thick,1-opacity)
+                if index==12 then dot() end
+            elseif index==4 then
+                for i=0,3 do
+                    local a=math.pi/4+i*math.pi/2
+                    segment(math.cos(a)*gap,math.sin(a)*gap,math.cos(a)*extent,math.sin(a)*extent)
+                end
+            elseif index==6 then polygon(4,extent,-math.pi/2)
+            elseif index==7 then polygon(4,extent,math.pi/4)
+            elseif index==8 then
+                polygon(3,extent,-math.pi/2);polygon(3,extent,math.pi/2)
+            elseif index==9 or index==15 then
+                local bend=index==9 and extent or extent*0.55
+                for i=0,3 do
+                    local a=i*math.pi/2
+                    local x,y=math.cos(a),math.sin(a)
+                    segment(x*gap,y*gap,x*extent,y*extent)
+                    segment(x*extent,y*extent,x*extent-y*bend,y*extent+x*bend)
+                end
+            elseif index==10 or index==13 then
+                local n=index==10 and 4 or 8
+                for i=0,n-1 do
+                    local a=i*math.pi*2/n
+                    local b=a+math.pi/n
+                    local c=a+math.pi*2/n
+                    local inner=extent*0.36
+                    segment(math.cos(a)*extent,math.sin(a)*extent,math.cos(b)*inner,math.sin(b)*inner)
+                    segment(math.cos(b)*inner,math.sin(b)*inner,math.cos(c)*extent,math.sin(c)*extent)
+                end
+            elseif index==11 then
+                segment(-extent,size*0.5,0,-size*0.5);segment(0,-size*0.5,extent,size*0.5)
+            elseif index==14 then
+                for _,x in ipairs({-extent,extent}) do
+                    local direction=x>0 and -1 or 1
+                    segment(x,-size/2,x,size/2)
+                    segment(x,-size/2,x+direction*size/2,-size/2)
+                    segment(x,size/2,x+direction*size/2,size/2)
+                end
+            end
+            if State.Features.CrosshairCenterDot and index~=2 and index~=12 then dot() end
+        end
+        title.Text="PREVIEW  /  "..names[index]
+        for i,button in ipairs(buttons) do
+            button.BackgroundColor3=i==index and CONFIG.Colors.Accent or CONFIG.Colors.Panel
+        end
+        overlay.Visible=State.Features.CustomCrosshair and State.KeyAuthorized and not _G.__BravoHackUnloaded
+    end
+    UI.RefreshCrosshair=redraw
+    UI.CrosshairToggles={}
+    UI.CrosshairSliders={}
+    local function toggle(key,label,order)
+        UI.CrosshairToggles[key]=CreateToggle(page,label,State.Features[key],order,function(v)
+            State.Features[key]=v
+            redraw()
+        end)
+    end
+    toggle("CustomCrosshair","Enable custom crosshair",3)
+    toggle("CrosshairOutline","Black outline",4)
+    toggle("CrosshairCenterDot","Center dot",5)
+    CreateSectionLabel(page,"Shape presets",6)
+    local choices=Instance.new("Frame")
+    choices.Size=UDim2.new(1,0,0,150)
+    choices.BackgroundTransparency=1
+    choices.LayoutOrder=7
+    choices.Parent=page
+    local grid=Instance.new("UIGridLayout")
+    grid.CellSize=UDim2.new(1/3,-6,0,26)
+    grid.CellPadding=UDim2.fromOffset(6,4)
+    grid.SortOrder=Enum.SortOrder.LayoutOrder
+    grid.Parent=choices
+    for i,name in ipairs(names) do
+        local button=Instance.new("TextButton")
+        button.LayoutOrder=i
+        button.Text=name
+        button.TextSize=12
+        button.Font=Enum.Font.GothamMedium
+        button.TextColor3=CONFIG.Colors.Text
+        button.BackgroundColor3=CONFIG.Colors.Panel
+        button.BorderSizePixel=0
+        button.AutoButtonColor=false
+        button.Parent=choices
+        NewCorner(6,button)
+        buttons[i]=button
+        button.MouseButton1Click:Connect(function()
+            State.Sliders.CrosshairStyle=i
+            redraw()
+        end)
+    end
+    CreateSectionLabel(page,"Appearance",10)
+    local function slider(key,label,min,max,order)
+        UI.CrosshairSliders[key]=CreateSlider(page,label,min,max,State.Sliders[key],order,function(v)
+            State.Sliders[key]=v
+            if not UI.CrosshairSyncing then redraw() end
+        end)
+    end
+    slider("CrosshairSize","Size",3,48,11)
+    slider("CrosshairThickness","Thickness",1,8,12)
+    slider("CrosshairGap","Gap",0,20,13)
+    slider("CrosshairOpacity","Opacity (%)",10,100,14)
+    slider("CrosshairRotation","Rotation (degrees)",0,360,15)
+    CreateSectionLabel(page,"Color",20)
+    slider("CrosshairRed","Red",0,255,21)
+    slider("CrosshairGreen","Green",0,255,22)
+    slider("CrosshairBlue","Blue",0,255,23)
+    local function setColor(r,g,b)
+        UI.CrosshairSyncing=true
+        UI.CrosshairSliders.CrosshairRed.Set(r)
+        UI.CrosshairSliders.CrosshairGreen.Set(g)
+        UI.CrosshairSliders.CrosshairBlue.Set(b)
+        UI.CrosshairSyncing=false
+        redraw()
+    end
+    CreateActionButton(page,"White",24,function() setColor(255,255,255) end)
+    CreateActionButton(page,"Purple",25,function() setColor(175,133,250) end)
+    CreateActionButton(page,"Green",26,function() setColor(0,255,110) end)
+    CreateActionButton(page,"Red",27,function() setColor(255,65,65) end)
+    CreateActionButton(page,"Cyan",28,function() setColor(0,225,255) end)
+    CreateActionButton(page,"Reset crosshair",29,function()
+        UI.CrosshairSyncing=true
+        for key,value in pairs({CrosshairSize=14,CrosshairThickness=2,CrosshairGap=4,CrosshairOpacity=100,CrosshairRotation=0,CrosshairRed=255,CrosshairGreen=255,CrosshairBlue=255}) do
+            UI.CrosshairSliders[key].Set(value)
+        end
+        State.Sliders.CrosshairStyle=1
+        State.Features.CrosshairOutline=true
+        State.Features.CrosshairCenterDot=false
+        UI.CrosshairToggles.CrosshairOutline.SetState(true,true)
+        UI.CrosshairToggles.CrosshairCenterDot.SetState(false,true)
+        UI.CrosshairSyncing=false
+        redraw()
+    end)
+    function UI.SyncCrosshair()
+        UI.CrosshairSyncing=true
+        for key,ref in pairs(UI.CrosshairSliders) do ref.Set(State.Sliders[key]) end
+        for key,ref in pairs(UI.CrosshairToggles) do ref.SetState(State.Features[key]==true,true) end
+        UI.CrosshairSyncing=false
+        redraw()
+    end
+    redraw()
+end
+
 do
     local page = Pages.Movement
     UI.MovementSliders = {}
@@ -5627,6 +5891,7 @@ local function ApplyConfig(cfg)
     if UI.ThirdPersonSlider then UI.ThirdPersonSlider.Set(math.clamp(tonumber(State.Sliders.ThirdPersonDistance) or 8, 4, 25)) end
     if UI.ThirdPersonToggle then UI.ThirdPersonToggle.SetState(State.Features.ForceThirdPerson == true, true) end
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(true) end
+    if UI.SyncCrosshair then UI.SyncCrosshair() end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
