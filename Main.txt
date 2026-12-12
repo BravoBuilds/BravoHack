@@ -115,6 +115,12 @@ local State = {
         TriggerbotUseCrosshair = true,
         ShowFOV = false,
         InfiniteJump = false,
+        LoopWalkSpeed = false,
+        LoopJumpPower = false,
+        Sprint = false,
+        SlowWalk = false,
+        FlyBoost = false,
+        BunnyHopMovingOnly = false,
         BunnyHop = false,
         Noclip = false,
         Fly = false,
@@ -171,6 +177,12 @@ local State = {
         SilentAimPredictionAmount = 0.12,
         WalkSpeed = 16,
         JumpPower = 50,
+        SprintSpeed = 32,
+        SlowWalkSpeed = 8,
+        FlySpeed = 48,
+        FlyBoostMultiplier = 2,
+        MovementRefreshHz = 10,
+        JumpHeight = 7.2,
         CameraFOV = 70,
         FreecamSpeed = 55,
         TimeOfDay = 14,
@@ -2589,11 +2601,65 @@ FreecamStatusLabel.Parent = UI.Overlay
 NewCorner(8, FreecamStatusLabel)
 NewStroke(FreecamStatusLabel, CONFIG.Colors.Stroke, 1, 0.15)
 
+-- Apply movement values without interfering with freecam's frozen character.
 function ApplyMovementSettings()
     local hum = GetHumanoid()
-    if hum then
-        hum.WalkSpeed = State.Sliders.WalkSpeed
+    if not hum or hum.Health <= 0 or State.Features.Freecam then return end
+    hum.WalkSpeed = State.Sliders.WalkSpeed
+    if hum.UseJumpPower then
         hum.JumpPower = State.Sliders.JumpPower
+    else
+        hum.JumpHeight = State.Sliders.JumpHeight
+    end
+end
+
+do
+    local nextUpdate = 0
+    local temporaryHumanoid, temporarySpeed
+    local function releaseSpeed()
+        if temporaryHumanoid and temporaryHumanoid.Parent and temporarySpeed ~= nil and not State.Features.Freecam then
+            temporaryHumanoid.WalkSpeed = State.Features.LoopWalkSpeed and State.Sliders.WalkSpeed or temporarySpeed
+        end
+        temporaryHumanoid, temporarySpeed = nil, nil
+    end
+    UI.ReleaseMovementSpeed = releaseSpeed
+    function State.UpdateMovement()
+        if not State.KeyAuthorized or _G.__BravoHackUnloaded or State.Features.Freecam or State.Features.Fly or State.Features.Spectate then
+            if temporaryHumanoid then releaseSpeed() end
+            return
+        end
+        if not (State.Features.LoopWalkSpeed or State.Features.LoopJumpPower or State.Features.Sprint or State.Features.SlowWalk or temporaryHumanoid) then return end
+        local now = os.clock()
+        if now < nextUpdate then return end
+        nextUpdate = now + 1 / math.clamp(tonumber(State.Sliders.MovementRefreshHz) or 10, 2, 30)
+        local hum = GetHumanoid()
+        if not hum or hum.Health <= 0 or hum.SeatPart then
+            if temporaryHumanoid then releaseSpeed() end
+            return
+        end
+        if temporaryHumanoid and temporaryHumanoid ~= hum then releaseSpeed() end
+        local desired
+        if not UserInputService:GetFocusedTextBox() then
+            if State.Features.SlowWalk and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                desired = State.Sliders.SlowWalkSpeed
+            elseif State.Features.Sprint and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                desired = State.Sliders.SprintSpeed
+            end
+        end
+        if desired then
+            if not temporaryHumanoid then temporaryHumanoid, temporarySpeed = hum, hum.WalkSpeed end
+        else
+            if temporaryHumanoid then releaseSpeed() end
+            if State.Features.LoopWalkSpeed then desired = State.Sliders.WalkSpeed end
+        end
+        if desired and hum.WalkSpeed ~= desired then hum.WalkSpeed = desired end
+        if State.Features.LoopJumpPower then
+            if hum.UseJumpPower then
+                if hum.JumpPower ~= State.Sliders.JumpPower then hum.JumpPower = State.Sliders.JumpPower end
+            elseif hum.JumpHeight ~= State.Sliders.JumpHeight then
+                hum.JumpHeight = State.Sliders.JumpHeight
+            end
+        end
     end
 end
 
@@ -2617,7 +2683,7 @@ end
 function EnableBunnyHop()
     if State.BunnyHopConn then return end
     State.BunnyHopConn = RunService.Heartbeat:Connect(function()
-        if not State.Features.BunnyHop then return end
+        if not State.Features.BunnyHop or State.Features.Freecam or State.Features.Fly then return end
         local hum = GetHumanoid()
         if not hum then return end
 
@@ -2629,6 +2695,7 @@ function EnableBunnyHop()
             return
         end
 
+        if State.Features.BunnyHopMovingOnly and hum.MoveDirection.Magnitude < 0.05 then return end
         if hum.FloorMaterial ~= Enum.Material.Air then
             hum.Jump = true
         end
@@ -2685,6 +2752,10 @@ function EnableFly()
     if FlyConn then FlyConn:Disconnect() end
     FlyConn = RunService.Heartbeat:Connect(function()
         if not State.Features.Fly or not FlyBodyVelocity or not FlyBodyVelocity.Parent then return end
+        if not Camera or State.Features.Freecam or UserInputService:GetFocusedTextBox() then
+            FlyBodyVelocity.Velocity = Vector3.zero
+            return
+        end
         local cf = Camera.CFrame
         local dir = Vector3.new()
         if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cf.LookVector end
@@ -2694,7 +2765,11 @@ function EnableFly()
         if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0, 1, 0) end
         if dir.Magnitude > 0 then dir = dir.Unit end
-        FlyBodyVelocity.Velocity = dir * math.max(State.Sliders.WalkSpeed * 3, 20)
+        local speed = math.clamp(tonumber(State.Sliders.FlySpeed) or 48, 10, 300)
+        if State.Features.FlyBoost and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+            speed *= math.clamp(tonumber(State.Sliders.FlyBoostMultiplier) or 2, 1, 4)
+        end
+        FlyBodyVelocity.Velocity = dir * speed
     end)
 end
 function DisableFly()
@@ -4354,33 +4429,75 @@ end
 
 do
     local page = Pages.Movement
-    CreateSectionLabel(page, "Movement", 1)
-    CreateSlider(page, "WalkSpeed", 16, 200, State.Sliders.WalkSpeed, 2, function(v)
-        State.Sliders.WalkSpeed = v
-        local hum = GetHumanoid()
-        if hum then hum.WalkSpeed = v end
+    UI.MovementSliders = {}
+    UI.MovementToggles = {}
+    local function slider(key, label, min, max, order, apply, decimals)
+        UI.MovementSliders[key] = CreateSlider(page,label,min,max,State.Sliders[key],order,function(v)
+            State.Sliders[key]=v
+            if apply then apply(v) end
+        end,decimals)
+    end
+    local function toggle(key,label,order,apply)
+        UI.MovementToggles[key]=CreateToggle(page,label,State.Features[key],order,function(v)
+            State.Features[key]=v
+            if apply then apply(v) end
+        end,key)
+    end
+    CreateSectionLabel(page, "Speed controls", 1)
+    slider("WalkSpeed","WalkSpeed",16,200,2,function(v)
+        local hum=GetHumanoid()
+        if hum and not State.Features.Freecam then hum.WalkSpeed=v end
     end)
-    CreateSlider(page, "JumpPower", 50, 300, State.Sliders.JumpPower, 3, function(v)
-        State.Sliders.JumpPower = v
-        local hum = GetHumanoid()
-        if hum then hum.JumpPower = v end
+    toggle("LoopWalkSpeed","Loop WalkSpeed",3,function(v)
+        if v and not State.Features.Freecam then
+            local hum=GetHumanoid()
+            if hum then hum.WalkSpeed=State.Sliders.WalkSpeed end
+        end
     end)
-    CreateToggle(page, "Infinite Jump", false, 5, function(v)
+    toggle("Sprint","Sprint (hold Shift)",4)
+    slider("SprintSpeed","Sprint speed",16,200,5)
+    toggle("SlowWalk","Slow walk (hold Ctrl)",6)
+    slider("SlowWalkSpeed","Slow walk speed",2,16,7)
+    slider("MovementRefreshHz","Loop refresh rate (Hz)",2,30,8)
+
+    CreateSectionLabel(page,"Jump controls",10)
+    slider("JumpPower","JumpPower",50,300,11,function(v)
+        local hum=GetHumanoid()
+        if hum and hum.UseJumpPower and not State.Features.Freecam then hum.JumpPower=v end
+    end)
+    slider("JumpHeight","Jump height",1,50,12,function(v)
+        local hum=GetHumanoid()
+        if hum and not hum.UseJumpPower and not State.Features.Freecam then hum.JumpHeight=v end
+    end,1)
+    toggle("LoopJumpPower","Loop jump settings",13)
+    CreateToggle(page, "Infinite Jump", false, 14, function(v)
         State.Features.InfiniteJump = v
         if v then EnableInfiniteJump() else DisableInfiniteJump() end
     end, "InfiniteJump")
-    CreateToggle(page, "Bunny Hop", false, 6, function(v)
+    CreateToggle(page, "Bunny Hop", false, 15, function(v)
         State.Features.BunnyHop = v
         if v then EnableBunnyHop() else DisableBunnyHop() end
     end, "BunnyHop")
-    CreateToggle(page, "Noclip", false, 7, function(v)
+    toggle("BunnyHopMovingOnly","Bunny hop only while moving",16)
+
+    CreateSectionLabel(page,"Flight and collision",20)
+    CreateToggle(page, "Noclip", false, 21, function(v)
         State.Features.Noclip = v
         if v then EnableNoclip() else DisableNoclip() end
     end, "Noclip")
-    CreateToggle(page, "Fly", false, 8, function(v)
+    CreateToggle(page, "Fly", false, 22, function(v)
         State.Features.Fly = v
         if v then EnableFly() else DisableFly() end
     end, "Fly")
+    slider("FlySpeed","Fly speed",10,300,23)
+    toggle("FlyBoost","Fly boost (hold Shift)",24)
+    slider("FlyBoostMultiplier","Fly boost multiplier",1,4,25,nil,1)
+    CreateActionButton(page,"Reset speed and jump settings",26,function()
+        if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end
+        for key,value in pairs({WalkSpeed=16,JumpPower=50,JumpHeight=7.2,SprintSpeed=32,SlowWalkSpeed=8,FlySpeed=48,FlyBoostMultiplier=2,MovementRefreshHz=10}) do
+            UI.MovementSliders[key].Set(value)
+        end
+    end)
 end
 
 do
@@ -5267,6 +5384,12 @@ local function ApplyConfig(cfg)
     for k, v in pairs(cfg.Features or {}) do
         State.Features[k] = v
     end
+    for key,ref in pairs(UI.MovementSliders or {}) do
+        if type(State.Sliders[key])=="number" then ref.Set(State.Sliders[key]) end
+    end
+    for key,ref in pairs(UI.MovementToggles or {}) do
+        ref.SetState(State.Features[key]==true,true)
+    end
     if UI.SpinSpeedSlider then UI.SpinSpeedSlider.Set(math.clamp(tonumber(State.Sliders.SpinSpeed) or 360, 45, 1440)) end
     if UI.SpinToggle then UI.SpinToggle.SetState(State.Features.Spinbot == true, true) end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
@@ -5288,6 +5411,8 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
+    pcall(function() if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end end)
+    pcall(function() DisableFly() end)
     pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
     pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
     pcall(function() if UI.StopSpinbot then UI.StopSpinbot() end end)
@@ -6198,6 +6323,8 @@ end)
 local fpsAccum, fpsFrames = 0, 0
 
 RunService.Heartbeat:Connect(function(dt)
+    if Unloaded or _G.__BravoHackUnloaded then return end
+    if State.UpdateMovement then State.UpdateMovement() end
 
     fpsAccum += dt
     fpsFrames += 1
