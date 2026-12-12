@@ -118,6 +118,11 @@ local State = {
         CustomCrosshair = false,
         CrosshairOutline = true,
         CrosshairCenterDot = false,
+        CrosshairSpin = false,
+        CrosshairRGB = false,
+        FPSBooster = false,
+        DisableShadows = false,
+        ReduceParticles = false,
         InfiniteJump = false,
         LoopWalkSpeed = false,
         LoopJumpPower = false,
@@ -175,6 +180,9 @@ local State = {
         CrosshairGreen = 255,
         CrosshairBlue = 255,
         CrosshairRotation = 0,
+        CrosshairSpinSpeed = 90,
+        CrosshairRGBSpeed = 1,
+        ParticleReduction = 75,
         AimSmoothness = 0.25,
         AimbotMaxDistance = 1000,
         AimbotHitChance = 100,
@@ -705,7 +713,7 @@ UI.Search.Font = Enum.Font.Gotham
 UI.Search.TextSize = 12
 UI.Search.TextColor3 = CONFIG.Colors.Text
 UI.Search.PlaceholderColor3 = CONFIG.Colors.SubText
-UI.Search.PlaceholderText = "Search this tab..."
+UI.Search.PlaceholderText = "Search all features..."
 UI.Search.Text = ""
 UI.Search.ClearTextOnFocus = false
 UI.Search.Parent = UI.TabHeader
@@ -1277,7 +1285,7 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
+local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Performance", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
@@ -1297,6 +1305,7 @@ UI.TabMetadata = {
     World = {"World", "Lighting, time and environment", "globe"},
     Misc = {"Utilities", "Tools and auxiliary windows", "grid"},
     Lua = {"Lua Modules", "Manage and run modules", "code"},
+    Performance = {"Performance", "Rendering options and refresh budgets", "sliders"},
     Config = {"Configurations", "Save and load profiles", "folder"},
     Settings = {"UI Settings", "Interface and menu controls", "sliders"},
 }
@@ -4720,6 +4729,7 @@ do
         end
         for _,frame in ipairs(roots) do
             frame:ClearAllChildren()
+            frame.Rotation=0
             local function segment(x1,y1,x2,y2)
                 x1,y1=rotate(x1,y1)
                 x2,y2=rotate(x2,y2)
@@ -4820,6 +4830,29 @@ do
         overlay.Visible=State.Features.CustomCrosshair and State.KeyAuthorized and not _G.__BravoHackUnloaded
     end
     UI.RefreshCrosshair=redraw
+    local phase, hue, lastAnimation = 0,0,0
+    function UI.AnimateCrosshair(dt)
+        if not (State.Features.CrosshairSpin or State.Features.CrosshairRGB) then return end
+        local now=os.clock()
+        if now-lastAnimation<1/30 then return end
+        local elapsed=lastAnimation==0 and dt or math.min(now-lastAnimation,0.1)
+        lastAnimation=now
+        if State.Features.CrosshairSpin then phase=(phase+State.Sliders.CrosshairSpinSpeed*elapsed)%360 else phase=0 end
+        if State.Features.CrosshairRGB then hue=(hue+State.Sliders.CrosshairRGBSpeed*elapsed/5)%1 end
+        local rgb=Color3.fromHSV(hue,1,1)
+        for _,frame in ipairs(roots) do
+            if (frame==overlay and overlay.Visible) or (frame~=overlay and State.MenuOpen and State.CurrentTab=="Crosshair") then
+                frame.Rotation=phase
+                if State.Features.CrosshairRGB then
+                    for _,obj in ipairs(frame:GetDescendants()) do
+                        if obj:IsA("Frame") and obj.ZIndex==96 then
+                            if obj.BackgroundTransparency<1 then obj.BackgroundColor3=rgb end
+                        elseif obj:IsA("UIStroke") and obj.Parent.ZIndex==96 then obj.Color=rgb end
+                    end
+                end
+            end
+        end
+    end
     UI.CrosshairToggles={}
     UI.CrosshairSliders={}
     local function toggle(key,label,order)
@@ -4872,6 +4905,10 @@ do
     slider("CrosshairGap","Gap",0,20,13)
     slider("CrosshairOpacity","Opacity (%)",10,100,14)
     slider("CrosshairRotation","Rotation (degrees)",0,360,15)
+    toggle("CrosshairSpin","Spinning crosshair",16)
+    slider("CrosshairSpinSpeed","Spin speed (degrees/sec)",10,720,17)
+    toggle("CrosshairRGB","RGB crosshair",18)
+    slider("CrosshairRGBSpeed","RGB speed",1,10,19)
     CreateSectionLabel(page,"Color",20)
     slider("CrosshairRed","Red",0,255,21)
     slider("CrosshairGreen","Green",0,255,22)
@@ -5016,6 +5053,22 @@ do
     UI.FreecamSpeedSlider = CreateSlider(page, "Freecam Speed (studs/s)", 10, 300, State.Sliders.FreecamSpeed, 4, function(v)
         State.Sliders.FreecamSpeed = v
     end)
+    CreateSectionLabel(page, "Freecam waypoints", 20)
+    local waypoints = {}
+    local slot=1
+    CreateSlider(page,"Waypoint slot",1,5,1,21,function(v) slot=v end)
+    CreateActionButton(page,"Save camera waypoint",22,function()
+        if not State.Features.Freecam or not FreecamPosition then if Notify then Notify("Freecam","Enable Freecam first.",true) end return end
+        waypoints[slot]={Position=FreecamPosition,Yaw=FreecamYaw,Pitch=FreecamPitch}
+        if Notify then Notify("Freecam","Saved waypoint "..slot,true) end
+    end)
+    CreateActionButton(page,"Go to camera waypoint",23,function()
+        if not State.Features.Freecam or not waypoints[slot] then if Notify then Notify("Freecam","Enable Freecam and save this slot first.",true) end return end
+        local point=waypoints[slot]
+        FreecamPosition=point.Position; FreecamYaw=point.Yaw; FreecamPitch=point.Pitch
+        SetFreecamCamera()
+    end)
+    CreateActionButton(page,"Delete camera waypoint",24,function() waypoints[slot]=nil end)
     CreateSectionLabel(page, "Third person", 10)
     UI.ThirdPersonToggle = CreateToggle(page, "Force Third Person", State.Features.ForceThirdPerson, 11, function(v)
         State.Features.ForceThirdPerson = v
@@ -5046,6 +5099,49 @@ do
         State.Features.Fullbright = v
         ApplyFullbright(v)
     end, "Fullbright")
+    CreateSectionLabel(page,"Custom skybox",10)
+    local faces={"SkyboxBk","SkyboxDn","SkyboxFt","SkyboxLf","SkyboxRt","SkyboxUp"}
+    local inputs={}
+    local savedSky
+    local ownSky
+    for i,face in ipairs(faces) do
+        local input=Instance.new("TextBox")
+        input.Size=UDim2.new(1,0,0,34)
+        input.LayoutOrder=10+i
+        input.BackgroundColor3=CONFIG.Colors.Panel
+        input.TextColor3=CONFIG.Colors.Text
+        input.PlaceholderColor3=CONFIG.Colors.SubText
+        input.Font=Enum.Font.Gotham
+        input.TextSize=12
+        input.PlaceholderText=face.." asset ID"
+        input.Text=""
+        input.ClearTextOnFocus=false
+        input.Parent=page
+        NewCorner(6,input)
+        inputs[face]=input
+    end
+    function UI.RestoreSkybox()
+        if ownSky then ownSky:Destroy(); ownSky=nil end
+        if savedSky then
+            for _,sky in ipairs(savedSky) do if not sky.Parent then sky.Parent=Lighting end end
+            savedSky=nil
+        end
+    end
+    CreateActionButton(page,"Apply custom skybox",17,function()
+        local ids={}
+        for _,face in ipairs(faces) do
+            local id=inputs[face].Text:match("^%s*(%d+)%s*$") or inputs[face].Text:match("^rbxassetid://(%d+)$")
+            if not id then if Notify then Notify("Skybox","Enter six valid Roblox asset IDs.",true) end return end
+            ids[face]="rbxassetid://"..id
+        end
+        UI.RestoreSkybox()
+        savedSky={}
+        for _,obj in ipairs(Lighting:GetChildren()) do if obj:IsA("Sky") then table.insert(savedSky,obj);obj.Parent=nil end end
+        ownSky=Instance.new("Sky")
+        for face,id in pairs(ids) do ownSky[face]=id end
+        ownSky.Parent=Lighting
+    end)
+    CreateActionButton(page,"Restore original skybox",18,UI.RestoreSkybox)
 end
 
 
@@ -5892,6 +5988,7 @@ local function ApplyConfig(cfg)
     if UI.ThirdPersonToggle then UI.ThirdPersonToggle.SetState(State.Features.ForceThirdPerson == true, true) end
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(true) end
     if UI.SyncCrosshair then UI.SyncCrosshair() end
+    if UI.SyncPerformance then UI.SyncPerformance() end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
@@ -5911,6 +6008,8 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
+    pcall(function() if UI.RestorePerformance then UI.RestorePerformance() end end)
+    pcall(function() if UI.RestoreSkybox then UI.RestoreSkybox() end end)
     pcall(function() if UI.RestoreThirdPerson then UI.RestoreThirdPerson() end end)
     pcall(function() if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end end)
     pcall(function() DisableFly() end)
@@ -5981,14 +6080,78 @@ do
         if v then FreecamStatusLabel.Visible = false end
     end, "HideFreecamBar")
 
+    page=Pages.Performance
     CreateSectionLabel(page, "Performance", 20)
-    CreateToggle(page, "Low performance mode", State.Features.LowPerformanceMode, 21, function(v)
+    local savedShadows
+    local particleRates=setmetatable({}, {__mode="k"})
+    local particleConn
+    local function changeParticle(obj)
+        if not obj:IsA("ParticleEmitter") then return end
+        if particleRates[obj]==nil then particleRates[obj]=obj.Rate end
+        obj.Rate=particleRates[obj]*(1-math.clamp(State.Sliders.ParticleReduction,0,100)/100)
+    end
+    function UI.ApplyPerformance()
+        local shadows=State.Features.DisableShadows or State.Features.FPSBooster
+        if shadows then
+            if savedShadows==nil then savedShadows=Lighting.GlobalShadows end
+            Lighting.GlobalShadows=false
+        elseif savedShadows~=nil then Lighting.GlobalShadows=savedShadows;savedShadows=nil end
+        local reduce=State.Features.ReduceParticles or State.Features.FPSBooster
+        if reduce then
+            if not particleConn then
+                for _,obj in ipairs(Workspace:GetDescendants()) do changeParticle(obj) end
+                particleConn=Workspace.DescendantAdded:Connect(changeParticle)
+            else
+                for obj in pairs(particleRates) do if obj.Parent then changeParticle(obj) end end
+            end
+        else
+            if particleConn then particleConn:Disconnect();particleConn=nil end
+            for obj,rate in pairs(particleRates) do if obj.Parent then obj.Rate=rate end end
+            table.clear(particleRates)
+        end
+    end
+    function UI.RestorePerformance()
+        if particleConn then particleConn:Disconnect();particleConn=nil end
+        for obj,rate in pairs(particleRates) do if obj.Parent then obj.Rate=rate end end
+        table.clear(particleRates)
+        if savedShadows~=nil then Lighting.GlobalShadows=savedShadows;savedShadows=nil end
+    end
+    UI.PerformanceToggles={}
+    for i,key in ipairs({"FPSBooster","DisableShadows","ReduceParticles"}) do
+        local labels={FPSBooster="FPS Booster",DisableShadows="Disable shadows",ReduceParticles="Reduce particles"}
+        UI.PerformanceToggles[key]=CreateToggle(page,labels[key],State.Features[key],1+i,function(v) State.Features[key]=v; UI.ApplyPerformance() end)
+    end
+    UI.ParticleReductionSlider=CreateSlider(page,"Particle reduction (%)",0,100,State.Sliders.ParticleReduction,5,function(v) State.Sliders.ParticleReduction=v;UI.ApplyPerformance() end)
+    local function preset(low,hz,reduction)
+        State.Features.FPSBooster=low
+        State.Features.LowPerformanceMode=low
+        State.Features.DisableShadows=low
+        State.Features.ReduceParticles=low
+        State.Sliders.VisualUpdateHz=hz
+        State.Sliders.VisibilityUpdateHz=low and 4 or 8
+        State.Sliders.RadarUpdateHz=low and 10 or 15
+        State.Sliders.UtilityUpdateHz=low and 2 or 4
+        State.Sliders.ParticleReduction=reduction
+        if UI.SyncPerformance then UI.SyncPerformance() end
+    end
+    CreateActionButton(page,"Maximum FPS preset",6,function() preset(true,15,100) end)
+    CreateActionButton(page,"Balanced preset",7,function() preset(false,30,75) end)
+    CreateActionButton(page,"Quality preset",8,function() preset(false,60,0) end)
+    UI.PerformanceToggles.LowPerformanceMode=CreateToggle(page, "Low performance mode", State.Features.LowPerformanceMode, 21, function(v)
         State.Features.LowPerformanceMode = v
     end, "LowPerformanceMode")
-    CreateSlider(page, "Visual refresh rate (Hz)", 10, 60, State.Sliders.VisualUpdateHz, 22, function(v) State.Sliders.VisualUpdateHz = v end)
-    CreateSlider(page, "Visibility refresh rate (Hz)", 2, 20, State.Sliders.VisibilityUpdateHz, 23, function(v) State.Sliders.VisibilityUpdateHz = v end)
-    CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
-    CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
+    UI.PerformanceSliders={}
+    UI.PerformanceSliders.VisualUpdateHz=CreateSlider(page, "Visual refresh rate (Hz)", 10, 60, State.Sliders.VisualUpdateHz, 22, function(v) State.Sliders.VisualUpdateHz = v end)
+    UI.PerformanceSliders.VisibilityUpdateHz=CreateSlider(page, "Visibility refresh rate (Hz)", 2, 20, State.Sliders.VisibilityUpdateHz, 23, function(v) State.Sliders.VisibilityUpdateHz = v end)
+    UI.PerformanceSliders.UtilityUpdateHz=CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
+    UI.PerformanceSliders.RadarUpdateHz=CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
+    function UI.SyncPerformance()
+        for key,ref in pairs(UI.PerformanceToggles) do ref.SetState(State.Features[key]==true,true) end
+        for key,ref in pairs(UI.PerformanceSliders) do ref.Set(State.Sliders[key]) end
+        UI.ParticleReductionSlider.Set(State.Sliders.ParticleReduction)
+        UI.ApplyPerformance()
+    end
+    page=Pages.Settings
     CreateActionButton(page, "Reset menu position", 26, function() UI.MainFrame.Position = UDim2.fromScale(0.5, 0.5) end)
     CreateActionButton(page, "Clear feature search", 27, function() UI.Search.Text = "" end)
     CreateActionButton(Pages.Camera, "Reset freecam speed", 8, function() UI.FreecamSpeedSlider.Set(55) end)
@@ -6139,6 +6302,54 @@ do
         if Notify then Notify("Key", "Remembered key cleared.", true) end
     end)
 
+    CreateSectionLabel(page,"Import / Export",30)
+    UI.ConfigTransfer=Instance.new("TextBox")
+    UI.ConfigTransfer.Size=UDim2.new(1,0,0,100)
+    UI.ConfigTransfer.LayoutOrder=31
+    UI.ConfigTransfer.BackgroundColor3=CONFIG.Colors.Panel
+    UI.ConfigTransfer.TextColor3=CONFIG.Colors.Text
+    UI.ConfigTransfer.PlaceholderColor3=CONFIG.Colors.SubText
+    UI.ConfigTransfer.Font=Enum.Font.Code
+    UI.ConfigTransfer.TextSize=12
+    UI.ConfigTransfer.MultiLine=true
+    UI.ConfigTransfer.TextWrapped=true
+    UI.ConfigTransfer.ClearTextOnFocus=false
+    UI.ConfigTransfer.Text=""
+    UI.ConfigTransfer.PlaceholderText="Paste config JSON here"
+    UI.ConfigTransfer.Parent=page
+    NewCorner(6,UI.ConfigTransfer)
+    CreateActionButton(page,"Export config JSON",32,function()
+        local data=ConfigStore.Prepare(CaptureConfig())
+        data.ProtectedPlayers={}
+        local ok,json=pcall(function() return game:GetService("HttpService"):JSONEncode(data) end)
+        if not ok then return end
+        UI.ConfigTransfer.Text=json
+        if type(setclipboard)=="function" then pcall(setclipboard,json) end
+        if Notify then Notify("Config","Exported settings JSON (no license key).",true) end
+    end)
+    CreateActionButton(page,"Import config JSON",33,function()
+        local raw=UI.ConfigTransfer.Text
+        if #raw>250000 then if Notify then Notify("Config","Config is too large.",true) end return end
+        local ok,data=pcall(function() return game:GetService("HttpService"):JSONDecode(raw) end)
+        if not ok or type(data)~="table" or type(data.Sliders)~="table" or type(data.Features)~="table" then
+            if Notify then Notify("Config","Invalid settings JSON.",true) end return
+        end
+        local clean={Sliders={},Features={},Keybinds={},ProtectedPlayers=State.ProtectedPlayers}
+        for key,value in pairs(data.Sliders) do
+            if type(State.Sliders[key])=="number" and type(value)=="number" and value==value and math.abs(value)<100000 then clean.Sliders[key]=value end
+        end
+        for key,value in pairs(data.Features) do
+            if type(State.Features[key])=="boolean" and type(value)=="boolean" and key~="AutoRememberKey" and key~="AutoLoadConfig" then clean.Features[key]=value end
+        end
+        for key,value in pairs(type(data.Keybinds)=="table" and data.Keybinds or {}) do
+            if key~="ToggleMenu" and type(value)=="string" then clean.Keybinds[key]=value end
+        end
+        local restored=ConfigStore.Restore(clean)
+        restored.ProtectedPlayers=State.ProtectedPlayers
+        local applied,err=pcall(ApplyConfig,restored)
+        if Notify then Notify("Config",applied and "Imported settings. Save the selected profile to keep them." or "Import failed: "..tostring(err),true) end
+    end)
+
     task.defer(function() RefreshConfigList() end)
     CreateActionButton(Pages.Settings, "Uninject / Unload", 12, UnloadMenu, "UnloadMenu")
     CreateActionButton(page, "Reset all settings", 20, function()
@@ -6222,35 +6433,92 @@ do
             end
         end
     end
-    function UI.FilterFeatures()
-        local page = Pages[State.CurrentTab]
-        if not page then return end
-        local q = string.lower(UI.Search.Text or "")
-        local function matches(node)
-            if q == "" then return true end
-            if node:IsA("TextLabel") or node:IsA("TextButton") or node:IsA("TextBox") then
-                if string.find(string.lower(node.Text or ""), q, 1, true) then return true end
+    local results=Instance.new("ScrollingFrame")
+    results.Name="GlobalSearchResults"
+    results.Size=UDim2.new(1,-40,1,-84)
+    results.Position=UDim2.fromOffset(20,76)
+    results.BackgroundTransparency=1
+    results.BorderSizePixel=0
+    results.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    results.CanvasSize=UDim2.new()
+    results.ScrollBarThickness=4
+    results.Visible=false
+    results.Parent=UI.ContentArea
+    local layout=Instance.new("UIListLayout")
+    layout.Padding=UDim.new(0,6)
+    layout.Parent=results
+    local index={}
+    local function indexCard(tab,node,top)
+        if not node:IsA("GuiObject") then return end
+        local label
+        if node:IsA("TextBox") then label=node.PlaceholderText
+        elseif node:IsA("TextButton") or node:IsA("TextLabel") then label=node.Text
+        else
+            for _,item in ipairs(node:GetDescendants()) do
+                if item:IsA("TextLabel") and #item.Text>2 then label=item.Text;break end
             end
-            for _, item in ipairs(node:GetDescendants()) do
-                if item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox") then
-                    if string.find(string.lower(item.Text or ""), q, 1, true) then return true end
+            if not label then
+                for _,item in ipairs(node:GetDescendants()) do
+                    if item:IsA("TextButton") and #item.Text>2 then label=item.Text;break end
                 end
             end
-            return false
         end
-        for _, row in ipairs(page:GetChildren()) do
-            if row.Name == "SettingPair" then
-                local any = false
-                for _, slot in ipairs(row:GetChildren()) do
-                    if slot.Name == "SettingSlot" then
-                        slot.Visible = matches(slot)
-                        any = any or slot.Visible
+        if label and label~="" then table.insert(index,{Tab=tab,Label=label,Top=top}) end
+    end
+    for _,tab in ipairs(categories) do
+        for _,row in ipairs(Pages[tab]:GetChildren()) do
+            if row.Name=="SettingPair" then
+                for _,slot in ipairs(row:GetChildren()) do
+                    if slot.Name=="SettingSlot" then
+                        local card=slot:FindFirstChildWhichIsA("GuiObject")
+                        if card then indexCard(tab,card,row) end
                     end
                 end
-                row.Visible = any
-            elseif row:IsA("GuiObject") then
-                row.Visible = row.Name == "SectionHeader" or matches(row)
+            elseif row:IsA("GuiObject") then indexCard(tab,row,row) end
+        end
+    end
+    function UI.FilterFeatures()
+        local q=string.lower(UI.Search.Text or ""):match("^%s*(.-)%s*$")
+        for _,child in ipairs(results:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
+        results.Visible=q~=""
+        for name,page in pairs(Pages) do page.Visible=q=="" and name==State.CurrentTab end
+        if q=="" then return end
+        local n=0
+        for _,entry in ipairs(index) do
+            if string.find(string.lower(entry.Label.." "..entry.Tab),q,1,true) then
+                n+=1
+                local button=Instance.new("TextButton")
+                button.Size=UDim2.new(1,-10,0,38)
+                button.LayoutOrder=n
+                button.BackgroundColor3=CONFIG.Colors.Panel
+                button.TextColor3=CONFIG.Colors.Text
+                button.Font=Enum.Font.GothamMedium
+                button.TextSize=13
+                button.Text=entry.Tab.."  /  "..entry.Label
+                button.BorderSizePixel=0
+                button.Parent=results
+                NewCorner(6,button)
+                button.MouseButton1Click:Connect(function()
+                    SwitchTab(entry.Tab)
+                    task.defer(function()
+                        local page=Pages[entry.Tab]
+                        if page and entry.Top.Parent==page then
+                            page.CanvasPosition=Vector2.new(0,math.max(0,entry.Top.AbsolutePosition.Y-page.AbsolutePosition.Y+page.CanvasPosition.Y-10))
+                        end
+                    end)
+                end)
+                if n>=80 then break end
             end
+        end
+        if n==0 then
+            local empty=Instance.new("TextLabel")
+            empty.Size=UDim2.new(1,0,0,40)
+            empty.BackgroundTransparency=1
+            empty.TextColor3=CONFIG.Colors.SubText
+            empty.Text="No matching features"
+            empty.Font=Enum.Font.Gotham
+            empty.TextSize=13
+            empty.Parent=results
         end
     end
     UI.Search:GetPropertyChangedSignal("Text"):Connect(UI.FilterFeatures)
@@ -6826,6 +7094,7 @@ local fpsAccum, fpsFrames = 0, 0
 RunService.Heartbeat:Connect(function(dt)
     if Unloaded or _G.__BravoHackUnloaded then return end
     if State.UpdateMovement then State.UpdateMovement() end
+    if UI.AnimateCrosshair then UI.AnimateCrosshair(dt) end
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(false) end
 
     fpsAccum += dt
@@ -6841,7 +7110,7 @@ RunService.Heartbeat:Connect(function(dt)
     if not Camera then return end
 
     local now = os.clock()
-    local budget = State.Features.LowPerformanceMode
+    local budget = State.Features.LowPerformanceMode or State.Features.FPSBooster
     local timing = State.VisualTiming
     if not timing then timing = {}; State.VisualTiming = timing end
     local radarInterval = 1 / math.clamp(tonumber(State.Sliders.RadarUpdateHz) or 15, 5, 60)
