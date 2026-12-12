@@ -599,7 +599,11 @@ UI.CloseButton.Parent = UI.TopBar
 NewCorner(3, UI.CloseButton)
 
 
-UI.TopTabBar = Instance.new("Frame")
+UI.TopTabBar = Instance.new("ScrollingFrame")
+UI.TopTabBar.CanvasSize = UDim2.new()
+UI.TopTabBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+UI.TopTabBar.ScrollBarThickness = 2
+UI.TopTabBar.ScrollBarImageColor3 = CONFIG.Colors.Accent
 UI.TopTabBar.Name = "TopTabBar"
 UI.TopTabBar.Size = UDim2.new(0, 202, 1, -CONFIG.Sizes.TopBar - CONFIG.Sizes.StatusBar)
 UI.TopTabBar.Position = UDim2.fromOffset(0, CONFIG.Sizes.TopBar)
@@ -1257,7 +1261,7 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Spinbot", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
+local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
@@ -1266,6 +1270,7 @@ UI.TabMetadata = {
     Combat = {"Aim Assistance", "Activation, targeting and camera response", "target"},
     Triggerbot = {"Triggerbot", "Trigger activation and timing", "target"},
     Advanced = {"Advanced", "Additional combat options", "sliders"},
+    Rage = {"Rage", "Combat presets and advanced controls", "target"},
     Spinbot = {"Spinbot", "Character rotation and speed", "radar"},
     Visuals = {"Visuals", "Player overlays and appearance", "eye"},
     Radar = {"Radar", "Radar display and range", "radar"},
@@ -1401,6 +1406,7 @@ local function SwitchTab(name)
     State.CurrentTab = name
     UI.Search.Text = ""
     Pages[name].Visible = true
+    if name == "Rage" and UI.SyncRageControls then UI.SyncRageControls() end
     RefreshTabVisuals()
     if UI.FilterFeatures then UI.FilterFeatures() end
 end
@@ -1740,7 +1746,7 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
             local ok, err = pcall(callback, state)
             if not ok then warn("[BravoHack] Toggle error ("..text.."):", err) end
         end
-        if shouldNotify and text ~= "Notifications" then
+        if shouldNotify and not skipCallback and text ~= "Notifications" then
             Notify(text, state and "Toggled On" or "Toggled Off", true)
         end
     end
@@ -1867,7 +1873,7 @@ local function CreateSlider(parent, text, min, max, default, order, callback, de
         Get = function() return currentValue end,
         Set = function(v) updateFromAlpha((v - min) / (max - min)) end,
     }
-    table.insert(SliderRefs, { ref = ref, default = default })
+    table.insert(SliderRefs, { ref = ref, default = default, name = text })
     return ref
 end
 
@@ -4407,55 +4413,191 @@ do
         State.Sliders.SilentAimPredictionAmount = v
     end, 2)
     
-    CreateSectionLabel(page, "Rage", 36)
-    CreateToggle(page, "Rage Mode", State.Features.RageMode, 37, function(v)
-        State.Features.RageMode = v
-        if v then
-            State.Features.Aimbot = true
-            State.Features.AimbotAlwaysOn = true
-            State.Features.TeamCheck = false
-            State.Features.WallCheck = false
-            State.Features.SilentAim = true
-            State.Features.SilentAimTeamCheck = false
-            State.Features.SilentAimWallCheck = false
-            State.Features.Triggerbot = true
-            State.Features.TriggerbotAlwaysOn = true
-            State.Features.TriggerbotTeamCheck = false
-            State.Features.TriggerbotWallCheck = false
-            State.Sliders.AimFOV = 1000
-            State.Sliders.AimbotMaxDistance = 3000
-            State.Sliders.AimbotHitChance = 100
-            State.Sliders.SilentAimFOV = 1000
-            State.Sliders.SilentAimHitChance = 100
-            State.Sliders.TriggerbotHitChance = 100
-            State.Sliders.AimSmoothness = 0.05
+    page = Pages.Rage
+    do
+        local featureKeys = {"Aimbot","AimAssist","AimbotAlwaysOn","AimbotUseCustomKey","AimSnap","AimTargetLock","TeamCheck","WallCheck","AimbotPrediction","SilentAim","SilentAimTeamCheck","SilentAimWallCheck","SilentAimPrediction","Triggerbot","TriggerbotAlwaysOn","TriggerbotOnlyWhileMouse1","TriggerbotTeamCheck","TriggerbotWallCheck","TriggerbotUseCrosshair","Spinbot","SpinReverse","SpinMovingOnly","SpinPauseOnAim","ShowFOV"}
+        local sliderKeys = {"AimFOV","AimbotMaxDistance","AimbotHitChance","AimSmoothness","AimbotPredictionAmount","AimScanHz","AimLockRelease","SilentAimFOV","SilentAimHitChance","SilentAimPredictionAmount","TriggerbotFOV","TriggerbotDelay","TriggerbotCooldown","TriggerbotHitChance","SpinSpeed"}
+        local refs, sliders = {}, {}
+        local snapshot
+        local syncing = false
+        local originalToggleNames = {
+            Aimbot="Enable Aim Assist", AimbotAlwaysOn="Always On", AimbotUseCustomKey="Use Custom Activation Key",
+            AimSnap="Instant Snap", AimTargetLock="Keep target locked", TeamCheck="Team Check", WallCheck="Wall Check",
+            AimbotPrediction="Prediction", SilentAim="Enable Silent Aim", SilentAimTeamCheck="Silent Aim Team Check",
+            SilentAimWallCheck="Silent Aim Wall Check", SilentAimPrediction="Silent Aim Prediction",
+            Triggerbot="Enable Triggerbot", TriggerbotAlwaysOn="Triggerbot Always On",
+            TriggerbotOnlyWhileMouse1="Only While Holding Mouse1", TriggerbotTeamCheck="Triggerbot Team Check",
+            TriggerbotWallCheck="Triggerbot Wall Check", TriggerbotUseCrosshair="Use Crosshair",
+            Spinbot="Enable Spinbot", SpinReverse="Reverse direction", SpinMovingOnly="Only while moving",
+            SpinPauseOnAim="Pause while aiming", ShowFOV="Show FOV Circle",
+        }
+        local originalSliderNames = {
+            AimFOV="Aimbot FOV (pixels)", AimbotMaxDistance="Aimbot Max Distance",
+            AimbotHitChance="Aimbot Hit Chance (%)", AimSmoothness="Aimbot Smoothness (snap off)",
+            AimbotPredictionAmount="Prediction Amount", AimScanHz="Target scan rate (Hz)",
+            AimLockRelease="Lock release FOV multiplier", SilentAimFOV="Silent Aim FOV (pixels)",
+            SilentAimHitChance="Silent Aim Hit Chance (%)", SilentAimPredictionAmount="Silent Aim Prediction Amount",
+            TriggerbotFOV="Triggerbot FOV (pixels)", TriggerbotDelay="Triggerbot Delay (sec)",
+            TriggerbotCooldown="Triggerbot Cooldown (sec)", TriggerbotHitChance="Triggerbot Hit Chance (%)",
+            SpinSpeed="Spin speed (degrees/sec)",
+        }
+        local function setFeature(key,value)
+            State.Features[key]=value
+            if key=="Aimbot" then State.Features.AimAssist=value end
+            if key=="Spinbot" and not value and UI.StopSpinbot then UI.StopSpinbot() end
         end
-    end, "RageMode", "Accent")
-    CreateToggle(page, "Always On", State.Features.RageAlwaysOn, 38, function(v)
-        State.Features.RageAlwaysOn = v
-        State.Features.AimbotAlwaysOn = v
-        State.Features.TriggerbotAlwaysOn = v
-    end, "RageAlwaysOn")
-    CreateToggle(page, "Ignore Teams", State.Features.RageIgnoreTeams, 39, function(v)
-        State.Features.RageIgnoreTeams = v
-        State.Features.TeamCheck = not v
-        State.Features.SilentAimTeamCheck = not v
-        State.Features.TriggerbotTeamCheck = not v
-    end, "RageIgnoreTeams")
-    CreateToggle(page, "Ignore Walls", State.Features.RageIgnoreWalls, 40, function(v)
-        State.Features.RageIgnoreWalls = v
-        State.Features.WallCheck = not v
-        State.Features.SilentAimWallCheck = not v
-        State.Features.TriggerbotWallCheck = not v
-    end, "RageIgnoreWalls")
-    CreateToggle(page, "No Smoothing", State.Features.RageNoSmoothing, 41, function(v)
-        State.Features.RageNoSmoothing = v
-        State.Sliders.AimSmoothness = v and 0.05 or 0.25
-    end, "RageNoSmoothing")
-    CreateToggle(page, "Rage Triggerbot", State.Features.RageTriggerbot, 42, function(v)
-        State.Features.RageTriggerbot = v
-        State.Features.Triggerbot = v
-    end, "RageTriggerbot")
+        local function sync()
+            if syncing then return end
+            syncing=true
+            State.Features.RageAlwaysOn=State.Features.AimbotAlwaysOn and State.Features.TriggerbotAlwaysOn
+            State.Features.RageIgnoreTeams=not State.Features.TeamCheck and not State.Features.SilentAimTeamCheck and not State.Features.TriggerbotTeamCheck
+            State.Features.RageIgnoreWalls=not State.Features.WallCheck and not State.Features.SilentAimWallCheck and not State.Features.TriggerbotWallCheck
+            State.Features.RageNoSmoothing=State.Features.AimSnap
+            State.Features.RageTriggerbot=State.Features.Triggerbot
+            for key,ref in pairs(refs) do
+                local value=State.Features[key]==true
+                if ref.Get()~=value then ref.SetState(value,true) end
+            end
+            for key,ref in pairs(sliders) do
+                if ref.Get()~=State.Sliders[key] then ref.Set(State.Sliders[key]) end
+            end
+            for _,entry in ipairs(ToggleRefs) do
+                for key,name in pairs(originalToggleNames) do
+                    if entry.name==name and entry.ref.Get()~=(State.Features[key]==true) then entry.ref.SetState(State.Features[key]==true,true) end
+                end
+            end
+            for _,entry in ipairs(SliderRefs) do
+                for key,name in pairs(originalSliderNames) do
+                    if entry.name==name and entry.ref.Get()~=State.Sliders[key] then entry.ref.Set(State.Sliders[key]) end
+                end
+            end
+            syncing=false
+        end
+        UI.SyncRageControls=sync
+        UI.ClearRageSnapshot=function() snapshot=nil end
+        local function saveSnapshot()
+            if snapshot then return end
+            snapshot={Features={},Sliders={}}
+            for _,key in ipairs(featureKeys) do snapshot.Features[key]=State.Features[key] end
+            for _,key in ipairs(sliderKeys) do snapshot.Sliders[key]=State.Sliders[key] end
+        end
+        local function disableCombat()
+            for _,key in ipairs({"Aimbot","AimAssist","SilentAim","Triggerbot","Spinbot"}) do setFeature(key,false) end
+            if State.AimController then State.AimController.Player=nil; State.AimController.Part=nil; State.AimController.NextScan=0 end
+        end
+        local function stop(restore)
+            if restore and snapshot then
+                for key,value in pairs(snapshot.Features) do State.Features[key]=value end
+                for key,value in pairs(snapshot.Sliders) do State.Sliders[key]=value end
+                if not State.Features.Spinbot and UI.StopSpinbot then UI.StopSpinbot() end
+            else
+                disableCombat()
+            end
+            snapshot=nil
+            State.Features.RageMode=false
+            sync()
+        end
+        local function preset(mode)
+            saveSnapshot()
+            State.Features.RageMode=true
+            local balanced=mode=="Balanced"
+            local spin=mode=="Spin"
+            setFeature("Aimbot",not spin)
+            setFeature("AimSnap",not balanced)
+            setFeature("AimTargetLock",true)
+            setFeature("AimbotAlwaysOn",true)
+            setFeature("AimbotUseCustomKey",false)
+            setFeature("TeamCheck",true)
+            setFeature("WallCheck",balanced)
+            setFeature("SilentAim",not balanced and not spin)
+            setFeature("SilentAimTeamCheck",true)
+            setFeature("SilentAimWallCheck",balanced)
+            setFeature("Triggerbot",not spin)
+            setFeature("TriggerbotAlwaysOn",true)
+            setFeature("TriggerbotOnlyWhileMouse1",false)
+            setFeature("TriggerbotTeamCheck",true)
+            setFeature("TriggerbotWallCheck",balanced)
+            setFeature("Spinbot",spin)
+            State.Sliders.AimFOV=balanced and 350 or 1000
+            State.Sliders.AimbotMaxDistance=balanced and 1000 or 3000
+            State.Sliders.AimSmoothness=0.25
+            State.Sliders.AimbotHitChance=100
+            State.Sliders.SilentAimFOV=1000
+            State.Sliders.SilentAimHitChance=100
+            State.Sliders.TriggerbotHitChance=100
+            State.Sliders.TriggerbotDelay=balanced and 0.1 or 0
+            State.Sliders.TriggerbotCooldown=balanced and 0.2 or 0.05
+            sync()
+        end
+        local function toggle(key,label,order,callback)
+            refs[key]=CreateToggle(page,label,State.Features[key]==true,order,function(v)
+                if syncing then return end
+                if callback then callback(v) else setFeature(key,v) end
+                sync()
+            end)
+        end
+        local function slider(key,label,min,max,order,decimals)
+            sliders[key]=CreateSlider(page,label,min,max,State.Sliders[key],order,function(v)
+                State.Sliders[key]=v
+                if not syncing then sync() end
+            end,decimals)
+        end
+        CreateSectionLabel(page,"Master and presets",1)
+        refs.RageMode=CreateToggle(page,"Rage Mode",false,2,function(v)
+            if v then preset("Aggressive") else stop(true) end
+        end,"RageMode","Accent")
+        CreateActionButton(page,"Balanced preset",3,function() preset("Balanced") end)
+        CreateActionButton(page,"Aggressive preset",4,function() preset("Aggressive") end)
+        CreateActionButton(page,"Spin preset",5,function() preset("Spin") end)
+        CreateActionButton(page,"Restore previous settings",6,function() stop(true) end)
+        CreateActionButton(page,"Emergency disable",7,function() stop(false) end)
+        toggle("RageAlwaysOn","Always on (all combat)",8,function(v)
+            setFeature("AimbotAlwaysOn",v);setFeature("TriggerbotAlwaysOn",v)
+        end)
+        toggle("RageIgnoreTeams","Ignore teams (all combat)",9,function(v)
+            for _,key in ipairs({"TeamCheck","SilentAimTeamCheck","TriggerbotTeamCheck"}) do setFeature(key,not v) end
+        end)
+        toggle("RageIgnoreWalls","Ignore walls (all combat)",10,function(v)
+            for _,key in ipairs({"WallCheck","SilentAimWallCheck","TriggerbotWallCheck"}) do setFeature(key,not v) end
+        end)
+        toggle("RageNoSmoothing","Instant aim snap",11,function(v) setFeature("AimSnap",v) end)
+        toggle("RageTriggerbot","Rage Triggerbot",12,function(v) setFeature("Triggerbot",v) end)
+
+        CreateSectionLabel(page,"Aim controls",20)
+        toggle("Aimbot","Rage aim assist",21)
+        toggle("AimTargetLock","Rage target lock",22)
+        toggle("AimbotPrediction","Rage aim prediction",23)
+        toggle("ShowFOV","Rage FOV circle",24)
+        slider("AimFOV","Rage aim FOV",20,1000,25)
+        slider("AimbotMaxDistance","Rage aim distance",50,3000,26)
+        slider("AimbotHitChance","Rage aim hit chance",1,100,27)
+        slider("AimSmoothness","Rage aim smoothing",0.05,1,28,2)
+        slider("AimScanHz","Rage target scan rate",10,60,29)
+        slider("AimLockRelease","Rage lock release multiplier",1,2,30,2)
+        slider("AimbotPredictionAmount","Rage aim prediction amount",0,0.5,31,2)
+
+        CreateSectionLabel(page,"Silent Aim controls",40)
+        toggle("SilentAim","Rage Silent Aim",41)
+        toggle("SilentAimPrediction","Rage silent prediction",42)
+        slider("SilentAimFOV","Rage silent FOV",20,1000,43)
+        slider("SilentAimHitChance","Rage silent hit chance",1,100,44)
+        slider("SilentAimPredictionAmount","Rage silent prediction amount",0,0.5,45,2)
+
+        CreateSectionLabel(page,"Trigger controls",50)
+        toggle("TriggerbotUseCrosshair","Rage crosshair targeting",51)
+        toggle("TriggerbotOnlyWhileMouse1","Rage hold Mouse1",52)
+        slider("TriggerbotFOV","Rage trigger FOV",5,300,53)
+        slider("TriggerbotDelay","Rage trigger delay",0,0.5,54,2)
+        slider("TriggerbotCooldown","Rage trigger cooldown",0.05,1,55,2)
+        slider("TriggerbotHitChance","Rage trigger hit chance",1,100,56)
+
+        CreateSectionLabel(page,"Rotation",60)
+        toggle("Spinbot","Rage spinbot",61)
+        toggle("SpinReverse","Rage reverse spin",62)
+        toggle("SpinMovingOnly","Rage spin only while moving",63)
+        toggle("SpinPauseOnAim","Rage pause spin while aiming",64)
+        slider("SpinSpeed","Rage spin speed",45,1440,65)
+    end
 end
 
 
@@ -5248,7 +5390,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -5293,7 +5435,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -5385,7 +5527,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -5399,6 +5541,7 @@ end
 
 local function ApplyConfig(cfg)
     if not cfg then return end
+    if UI.ClearRageSnapshot then UI.ClearRageSnapshot() end
     for k, v in pairs(cfg.Keybinds or {}) do
         if v == false or v == "Unbound" then
             CONFIG.Keybinds[k] = nil
@@ -5424,6 +5567,7 @@ local function ApplyConfig(cfg)
     end
     if UI.SpinSpeedSlider then UI.SpinSpeedSlider.Set(math.clamp(tonumber(State.Sliders.SpinSpeed) or 360, 45, 1440)) end
     if UI.SpinToggle then UI.SpinToggle.SetState(State.Features.Spinbot == true, true) end
+    if UI.SyncRageControls then UI.SyncRageControls() end
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
