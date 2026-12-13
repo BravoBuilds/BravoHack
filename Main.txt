@@ -3194,17 +3194,68 @@ local function TeleportToFreecamCamera()
     if Notify then Notify("Freecam", "Teleported to camera position.", true) end
 end
 
-function ApplyFullbright(enabled)
-    if enabled then
-        Lighting.Brightness = 2
-        Lighting.ClockTime = 14
-        Lighting.OutdoorAmbient = Color3.fromRGB(180, 180, 180)
-        Lighting.GlobalShadows = false
-    else
-        Lighting.Brightness = Originals.Brightness
-        Lighting.ClockTime = Originals.ClockTime
-        Lighting.OutdoorAmbient = Originals.OutdoorAmbient
-        Lighting.GlobalShadows = Originals.GlobalShadows
+-- Maintain lighting overrides using the existing heartbeat, not a separate loop.
+do
+    local savedLighting
+    local savedShadows
+    local nextRefresh = 0
+    local bright = {
+        Brightness = 3,
+        ClockTime = 14,
+        Ambient = Color3.fromRGB(200, 200, 200),
+        OutdoorAmbient = Color3.fromRGB(200, 200, 200),
+        ExposureCompensation = 0.5,
+    }
+
+    function UI.UpdateLightingShadows(forceRestore)
+        local disabled = not forceRestore and (savedLighting ~= nil or State.Features.DisableShadows or State.Features.FPSBooster)
+        if disabled then
+            if savedShadows == nil then savedShadows = Lighting.GlobalShadows end
+            if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+        elseif savedShadows ~= nil then
+            Lighting.GlobalShadows = savedShadows
+            savedShadows = nil
+        end
+    end
+
+    function ApplyFullbright(enabled)
+        if enabled then
+            if not savedLighting then
+                savedLighting = {}
+                for property in pairs(bright) do
+                    savedLighting[property] = Lighting[property]
+                end
+            end
+            for property, value in pairs(bright) do
+                if Lighting[property] ~= value then Lighting[property] = value end
+            end
+        elseif savedLighting then
+            for property, value in pairs(savedLighting) do
+                Lighting[property] = value
+            end
+            savedLighting = nil
+        end
+        UI.UpdateLightingShadows(false)
+    end
+
+    function UI.UpdateFullbright()
+        if not State.KeyAuthorized or _G.__BravoHackUnloaded then
+            if savedLighting then ApplyFullbright(false) end
+            return
+        end
+        if not State.Features.Fullbright then
+            if savedLighting then ApplyFullbright(false) end
+            return
+        end
+        local now = os.clock()
+        if now < nextRefresh then return end
+        nextRefresh = now + 0.1
+        ApplyFullbright(true)
+    end
+
+    function UI.RestoreFullbright()
+        State.Features.Fullbright = false
+        ApplyFullbright(false)
     end
 end
 
@@ -5121,7 +5172,7 @@ do
         State.Features.RemoveFog = v
         ApplyRemoveFog(v)
     end, "RemoveFog")
-    CreateToggle(page, "Fullbright", false, 5, function(v)
+    UI.FullbrightToggle = CreateToggle(page, "Fullbright", false, 5, function(v)
         State.Features.Fullbright = v
         ApplyFullbright(v)
     end, "Fullbright")
@@ -6015,6 +6066,10 @@ local function ApplyConfig(cfg)
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(true) end
     if UI.SyncCrosshair then UI.SyncCrosshair() end
     if UI.SyncPerformance then UI.SyncPerformance() end
+    if UI.FullbrightToggle and UI.FullbrightToggle.Get() ~= (State.Features.Fullbright == true) then
+        UI.FullbrightToggle.SetState(State.Features.Fullbright == true, true)
+    end
+    ApplyFullbright(State.Features.Fullbright == true)
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
@@ -6034,6 +6089,7 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
+    pcall(function() if UI.RestoreFullbright then UI.RestoreFullbright() end end)
     pcall(function() if UI.RestorePerformance then UI.RestorePerformance() end end)
     pcall(function() if UI.RestoreSkybox then UI.RestoreSkybox() end end)
     pcall(function() if UI.RestoreThirdPerson then UI.RestoreThirdPerson() end end)
@@ -6108,7 +6164,6 @@ do
 
     page=Pages.Performance
     CreateSectionLabel(page, "Performance", 20)
-    local savedShadows
     local particleRates=setmetatable({}, {__mode="k"})
     local particleConn
     local function changeParticle(obj)
@@ -6117,11 +6172,7 @@ do
         obj.Rate=particleRates[obj]*(1-math.clamp(State.Sliders.ParticleReduction,0,100)/100)
     end
     function UI.ApplyPerformance()
-        local shadows=State.Features.DisableShadows or State.Features.FPSBooster
-        if shadows then
-            if savedShadows==nil then savedShadows=Lighting.GlobalShadows end
-            Lighting.GlobalShadows=false
-        elseif savedShadows~=nil then Lighting.GlobalShadows=savedShadows;savedShadows=nil end
+        UI.UpdateLightingShadows(false)
         local reduce=State.Features.ReduceParticles or State.Features.FPSBooster
         if reduce then
             if not particleConn then
@@ -6140,7 +6191,7 @@ do
         if particleConn then particleConn:Disconnect();particleConn=nil end
         for obj,rate in pairs(particleRates) do if obj.Parent then obj.Rate=rate end end
         table.clear(particleRates)
-        if savedShadows~=nil then Lighting.GlobalShadows=savedShadows;savedShadows=nil end
+        UI.UpdateLightingShadows(true)
     end
     UI.PerformanceToggles={}
     for i,key in ipairs({"FPSBooster","DisableShadows","ReduceParticles"}) do
@@ -6172,6 +6223,7 @@ do
     UI.PerformanceSliders.UtilityUpdateHz=CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
     UI.PerformanceSliders.RadarUpdateHz=CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
     _G.__BravoHackRestoreVisualSettings=function()
+        UI.RestoreFullbright()
         UI.RestorePerformance()
         if UI.RestoreSkybox then UI.RestoreSkybox() end
     end
@@ -7129,6 +7181,7 @@ local fpsAccum, fpsFrames = 0, 0
 RunService.Heartbeat:Connect(function(dt)
     if Unloaded or _G.__BravoHackUnloaded then return end
     if State.UpdateMovement then State.UpdateMovement() end
+    if UI.UpdateFullbright then UI.UpdateFullbright() end
     if UI.AnimateCrosshair then UI.AnimateCrosshair(dt) end
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(false) end
 
