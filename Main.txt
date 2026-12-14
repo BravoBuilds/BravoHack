@@ -97,9 +97,8 @@ local State = {
         Chams = false,
         ChamsTeamColor = false,
         ESPTeamColors = false, ESPToolName = false, ESPTeamName = false, ESPLabelBackground = false,
-        ESPLoot = false, ESPVehicles = false, ESPNPC = false, ESPCustom = false, AutoFPSOptimization = false,
-        ESPSleepers=false, ESPCrops=false, ESPOres=false, ESPAirdrops=false,
-        ESPNames=true, ESPDistanceLabels=true, ESPHealthLabels=true, ESPWorldNames=true, ESPWorldDistance=true,
+        AutoFPSOptimization = false,
+        ESPNames=true, ESPDistanceLabels=true, ESPHealthLabels=true,
         AimAssist = false,
         Aimbot = false,
         AimbotAlwaysOn = true,
@@ -141,8 +140,6 @@ local State = {
         GodMode = false,
         Freecam = false,
         ForceThirdPerson = false,
-        RemoveFog = false,
-        Fullbright = false,
         ChatLog = false,
         PlayerList = false,
         InventoryView = false,
@@ -213,8 +210,6 @@ local State = {
         CameraFOV = 70,
         ThirdPersonDistance = 8,
         FreecamSpeed = 55,
-        TimeOfDay = 14,
-        Gravity = 196.2,
         UIScale = 1,
         RadarRange = 300,
         RadarSize = 85,
@@ -224,8 +219,6 @@ local State = {
         SkeletonHeadSize = 10,
         SkeletonHeadTargetSize = 15,
         ESPBoxThickness = 1.5, ESPTextSize = 14, ESPChamsOpacity = 45,
-        ESPLootDistance = 600, ESPVehiclesDistance = 1000, ESPNPCDistance = 1000, ESPCustomDistance = 600,
-        ESPSleepersDistance=1000, ESPCropsDistance=600, ESPOresDistance=600, ESPAirdropsDistance=600, ESPWorldDistance=600, ESPMaxObjects=150,
         VisualUpdateHz = 30,
         VisibilityUpdateHz = 8,
         UtilityUpdateHz = 4,
@@ -235,7 +228,7 @@ local State = {
     },
     Connections = {},
     ESPObjects = {},
-    ESPOptions = {PlayerFilter="All players", Visibility="All", NameStyle="Display name", BoxStyle="Outline", TracerOrigin="Bottom", ChamsStyle="Through walls", LootType="All", VehiclesType="All", NPCType="All", CustomType="All", LootColor="Gold", VehiclesColor="Blue", NPCColor="Purple", CustomColor="Mint", CustomPath="", PlayerColor="Mint", SleepersType="All", CropsType="All", OresType="All", AirdropsType="All", SleepersColor="Purple", CropsColor="Green", OresColor="Gold", AirdropsColor="Red"},
+    ESPOptions = {PlayerFilter="All players", Visibility="All", NameStyle="Display name", BoxStyle="Outline", TracerOrigin="Bottom", ChamsStyle="Through walls", PlayerColor="Mint"},
     Favorites = {},
     SelectedPlayer = nil,
     AimTargetPart = "Head",
@@ -273,7 +266,7 @@ local EnableNoclip, DisableNoclip
 local EnableFly, DisableFly
 local EnableGodMode, DisableGodMode
 local EnableFreecam, DisableFreecam
-local ApplyMovementSettings, ApplyFullbright, ApplyRemoveFog
+local ApplyMovementSettings
 
 local TI_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -1320,7 +1313,7 @@ UI.FPSLabel.TextXAlignment = Enum.TextXAlignment.Right
 UI.FPSLabel.Text = "FPS: --"
 UI.FPSLabel.Parent = UI.StatusBar
 
-local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "World", "Misc", "Lua", "Performance", "Favorites", "Config", "Settings"}
+local categories = {"Combat", "Triggerbot", "Advanced", "Rage", "Spinbot", "Visuals", "Crosshair", "Radar", "Movement", "Player", "Camera", "Misc", "Executor", "Performance", "Favorites", "Config", "Settings"}
 local Pages = {}
 local SidebarButtons = {}
 local PageBasePositions = {}
@@ -1337,9 +1330,8 @@ UI.TabMetadata = {
     Movement = {"Movement", "Character movement settings", "move"},
     Player = {"Player", "Character utilities", "person"},
     Camera = {"Camera", "Freecam, speed and field of view", "camera"},
-    World = {"World", "Lighting, time and environment", "globe"},
     Misc = {"Utilities", "Tools and auxiliary windows", "grid"},
-    Lua = {"Lua Modules", "Manage and run modules", "code"},
+    Executor = {"Executor", "Write and run local Luau scripts", "code"},
     Performance = {"Performance", "Rendering options and refresh budgets", "sliders"},
     Favorites = {"Favorites", "Pinned features and quick access", "grid"},
     Config = {"Configurations", "Save and load profiles", "folder"},
@@ -3208,21 +3200,11 @@ local function TeleportToFreecamCamera()
     if Notify then Notify("Freecam", "Teleported to camera position.", true) end
 end
 
--- Maintain lighting overrides using the existing heartbeat, not a separate loop.
+-- Shared shadow control for the Performance tab.
 do
-    local savedLighting
     local savedShadows
-    local nextRefresh = 0
-    local bright = {
-        Brightness = 3,
-        ClockTime = 14,
-        Ambient = Color3.fromRGB(200, 200, 200),
-        OutdoorAmbient = Color3.fromRGB(200, 200, 200),
-        ExposureCompensation = 0.5,
-    }
-
     function UI.UpdateLightingShadows(forceRestore)
-        local disabled = not forceRestore and (savedLighting ~= nil or State.Features.DisableShadows or State.Features.FPSBooster)
+        local disabled = not forceRestore and (State.Features.DisableShadows or State.Features.FPSBooster)
         if disabled then
             if savedShadows == nil then savedShadows = Lighting.GlobalShadows end
             if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
@@ -3231,50 +3213,6 @@ do
             savedShadows = nil
         end
     end
-
-    function ApplyFullbright(enabled)
-        if enabled then
-            if not savedLighting then
-                savedLighting = {}
-                for property in pairs(bright) do
-                    savedLighting[property] = Lighting[property]
-                end
-            end
-            for property, value in pairs(bright) do
-                if Lighting[property] ~= value then Lighting[property] = value end
-            end
-        elseif savedLighting then
-            for property, value in pairs(savedLighting) do
-                Lighting[property] = value
-            end
-            savedLighting = nil
-        end
-        UI.UpdateLightingShadows(false)
-    end
-
-    function UI.UpdateFullbright()
-        if not State.KeyAuthorized or _G.__BravoHackUnloaded then
-            if savedLighting then ApplyFullbright(false) end
-            return
-        end
-        if not State.Features.Fullbright then
-            if savedLighting then ApplyFullbright(false) end
-            return
-        end
-        local now = os.clock()
-        if now < nextRefresh then return end
-        nextRefresh = now + 0.1
-        ApplyFullbright(true)
-    end
-
-    function UI.RestoreFullbright()
-        State.Features.Fullbright = false
-        ApplyFullbright(false)
-    end
-end
-
-function ApplyRemoveFog(enabled)
-    Lighting.FogEnd = enabled and 100000 or Originals.FogEnd
 end
 
 -- Notifications share the main BravoHack ScreenGui; no extra ScreenGui is created.
@@ -4415,7 +4353,7 @@ do
     end)
 
 
-    -- Expanded ESP runs in a separate function to keep the main Luau chunk below its register limit.
+    -- Expanded player ESP runs in a separate function to limit main-chunk registers.
     do
         local function buildExpandedESP(page)
         local F,S,O=State.Features,State.Sliders,State.ESPOptions
@@ -4423,79 +4361,6 @@ do
         local palette={Mint=Color3.fromRGB(111,224,208),Gold=Color3.fromRGB(255,201,101),Yellow=Color3.fromRGB(255,201,101),Blue=Color3.fromRGB(102,194,255),Purple=CONFIG.Colors.AccentHover,White=CONFIG.Colors.Text,Red=Color3.fromRGB(245,124,145),Green=Color3.fromRGB(113,225,137)}
         UI.ESPPlayerColor=function() return palette[O.PlayerColor] or palette.Mint end
         local validators,updates,featureRefs,sliderRefs={},{},{},{}
-        local worldEntries={}
-        local groups={
-            {id="Sleepers",label="Sleeper",folders={"Sleepers"},person=true},
-            {id="Loot",label="Lootbag",folders={"DroppedItems"}},
-            {id="Crops",label="Crop",folders={"WildCrops"}},
-            {id="Vehicles",label="Vehicle",folders={"Vehicles","Boats","Minicopters"}},
-            {id="Ores",label="Ore",folders={"Rocks"}},
-            {id="Airdrops",label="Airdrop",folders={"Airdrops"}},
-            {id="NPC",label="NPC",folders={"NPCs","NPC","Enemies","Mobs"}},
-            {id="Custom",label="Custom objects",folders={}},
-        }
-        local function folderPath(path)
-            local current=Workspace
-            for part in path:gmatch("[^./]+") do
-                if part:lower()~="workspace" then
-                    current=current:FindFirstChild(part)
-                    if not current then return nil end
-                end
-            end
-            return current~=Workspace and current or nil
-        end
-        local function visit(group,callback)
-            local seen={}
-            local function walk(folder,depth,folderName)
-                if not folder or depth>3 then return end
-                for _,obj in ipairs(folder:GetChildren()) do
-                    if not seen[obj] then
-                        seen[obj]=true
-                        if obj:IsA("Folder") then walk(obj,depth+1,folderName)
-                        elseif obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool") then
-                            if not obj:IsA("Model") or not Players:GetPlayerFromCharacter(obj) then callback(obj,folderName) end
-                        end
-                    end
-                end
-            end
-            if group.id=="Custom" then walk(folderPath(O.CustomPath),0,"Custom")
-            else
-                for _,name in ipairs(group.folders) do
-                    local folder=Workspace:FindFirstChild(name)
-                    if not folder then
-                        for _,child in ipairs(Workspace:GetChildren()) do if child.Name:lower()==name:lower() then folder=child;break end end
-                    end
-                    walk(folder,0,name)
-                end
-            end
-        end
-        local function objectType(obj)
-            for _,key in ipairs({"ItemType","OreType","CropType","VehicleType","NPCType","Type","ItemName"}) do
-                local value=obj:GetAttribute(key)
-                if type(value)=="string" and #value>0 and #value<=140 and not value:find("%c") then return value end
-            end
-            return obj.Name
-        end
-        local function objectAllowed(group,kind,folderName)
-            local filter=O[group.id.."Type"]
-            return filter=="All" or filter=="Folder: "..folderName or filter=="Type: "..kind or filter==kind
-        end
-        local function choices(group)
-            local out,seen={"All"},{All=true}
-            if #group.folders>1 then
-                for _,folder in ipairs(group.folders) do table.insert(out,"Folder: "..folder) end
-            end
-            local types={}
-            visit(group,function(obj)
-                local name="Type: "..objectType(obj)
-                if #name<=160 and not name:find("%c") and not seen[name] and #types<240 then
-                    seen[name]=true;table.insert(types,name)
-                end
-            end)
-            table.sort(types,function(a,b) return a:lower()<b:lower() end)
-            for _,name in ipairs(types) do table.insert(out,name) end
-            return out
-        end
         local order=30
         local open
         local function dropdown(key,text,provider,dynamic,callback)
@@ -4612,395 +4477,6 @@ do
             updates.BoxStyle();RefreshTracking()
         end
         for _,name in ipairs({"Minimal","Competitive","Detailed"}) do order+=1;CreateActionButton(page,name.." ESP preset",order,function() preset(name) end) end
-        heading("World ESP")
-        toggle("ESPWorldNames","World object names")
-        toggle("ESPWorldDistance","World object distance")
-        slider("ESPWorldDistance","World ESP distance",50,5000)
-        slider("ESPMaxObjects","Maximum world objects",25,250)
-        for _,group in ipairs(groups) do
-            toggle("ESP"..group.id,group.id=="Vehicles" and "Vehicle / Boat / Minicopter ESP" or group.label.." ESP")
-            if group.id=="Custom" then
-                order+=1
-                local input=Instance.new("TextBox")
-                input.Name="ESPFolderPath";input.Size=UDim2.new(1,0,0,40);input.LayoutOrder=order;input.BackgroundColor3=CONFIG.Colors.Panel;input.TextColor3=CONFIG.Colors.Text
-                input.Font=Enum.Font.Gotham;input.TextSize=12;input.PlaceholderText="Workspace folder path (e.g. Resources.Ores)";input.Text=O.CustomPath;input.ClearTextOnFocus=false;input.Parent=page;NewCorner(6,input)
-                input.FocusLost:Connect(function() O.CustomPath=input.Text:sub(1,140):gsub("%c","");O.CustomType="All";if updates.CustomType then updates.CustomType() end end)
-                updates.CustomPath=function() input.Text=O.CustomPath end
-                validators.CustomPath=function(v) return type(v)=="string" and #v<=140 and not v:find("%c") end
-            end
-            dropdown(group.id.."Type",group.label.." filter",function() return choices(group) end,true)
-            dropdown(group.id.."Color",group.label.." color",function() return {"Mint","Gold","Blue","Purple","White","Red","Green"} end)
-            slider("ESP"..group.id.."Distance",group.label.." distance",50,5000)
-        end
-        local overlay=UI.Overlay
-        local colors=CONFIG.Colors
-        local playerColor=palette.Mint
-        local featureMap={Sleepers="ESPSleepers",Names="ESPNames",Distance="ESPDistanceLabels",Health="ESPHealthLabels",Boxes="BoxESP",EquippedTool="ESPToolName",TeamName="ESPTeamName",LabelBackground="ESPLabelBackground",WorldNames="ESPWorldNames",WorldDistance="ESPWorldDistance",SkeletonVisibility="SkeletonVisibilityCheck"}
-        local sliderMap={PlayerTextSize="ESPTextSize",BoxThickness="ESPBoxThickness",ChamsOpacity="ESPChamsOpacity",MaxObjects="ESPMaxObjects",ObjectDistance="ESPWorldDistance"}
-        local options=setmetatable({}, {__index=function(_,key)
-            if key=="LowPerformance" then return F.LowPerformanceMode or F.FPSBooster or State.AutoFPSBudget end
-            if key=="ChamsMode" then return O.ChamsStyle end
-            if key=="PlayerNameStyle" then return O.NameStyle end
-            if O[key]~=nil then return O[key] end
-            if featureMap[key] then return F[featureMap[key]] end
-            if S[sliderMap[key] or key]~=nil then return S[sliderMap[key] or key] end
-            return F[featureMap[key] or key]
-        end})
-        local function frame(parent,name,z)
-            local o=Instance.new("Frame");o.Name=name;o.AnchorPoint=Vector2.new(0.5,0.5);o.BackgroundTransparency=1;o.BorderSizePixel=0;o.Visible=false;o.ZIndex=z or 1;o.Parent=parent;return o
-        end
-        local function label(parent,text,size)
-            local o=Instance.new("TextLabel");o.BackgroundTransparency=1;o.Font=Enum.Font.GothamMedium;o.TextSize=size or 13;o.TextColor3=colors.Text;o.Text=text;o.Parent=parent;return o
-        end
-    local function rootPart(obj)
-        if not obj or not obj.Parent then return nil end
-        if obj:IsA("BasePart") then return obj end
-        if obj:IsA("Model") then
-            local p=obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Head",true)
-            if p and p:IsA("BasePart") then return p end
-            return obj:FindFirstChildWhichIsA("BasePart",true)
-        end
-    end
-    local R15={
-        {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
-        {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
-        {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
-        {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
-        {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
-    }
-    local R6={{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"}}
-    local function bonePairs(model)
-        local pairsFound={}
-        if not model:IsA("Model") then return pairsFound end
-        local function add(a,b)
-            if a and b and a:IsA("BasePart") and b:IsA("BasePart") and a~=b then
-                table.insert(pairsFound,{a,b})
-            end
-        end
-        local rig=model:FindFirstChild("UpperTorso",true) and R15 or R6
-        for _,pair in ipairs(rig) do add(model:FindFirstChild(pair[1],true),model:FindFirstChild(pair[2],true)) end
-        if #pairsFound==0 then
-            for _,joint in ipairs(model:GetDescendants()) do
-                if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 and joint.Part0:IsDescendantOf(model) and joint.Part1:IsDescendantOf(model) then
-                    add(joint.Part0,joint.Part1)
-                    if #pairsFound>=24 then break end
-                end
-            end
-        end
-        return pairsFound
-    end
-    local tracked=worldEntries
-    local function destroyEntry(entry)
-        for _,object in ipairs(entry.objects) do object:Destroy() end
-    end
-    local function clearESP()
-        for obj,entry in pairs(tracked) do destroyEntry(entry);tracked[obj]=nil end
-    end
-    local function entryFor(candidate)
-        local obj=candidate.obj
-        local e=tracked[obj]
-        if e and e.root==candidate.root and e.person==candidate.person then e.c=candidate;return e end
-        if e then destroyEntry(e) end
-        e={c=candidate,root=candidate.root,person=candidate.person,objects={},segments={}}
-        tracked[obj]=e
-        local function own(x) table.insert(e.objects,x);return x end
-        e.text=own(label(overlay,"",12))
-        e.text.AnchorPoint=Vector2.new(0.5,1)
-        e.text.Size=UDim2.fromOffset(220,32)
-        e.text.TextXAlignment=Enum.TextXAlignment.Center
-        e.text.TextStrokeTransparency=0.25
-        e.text.Visible=false
-        e.text.ZIndex=10
-        if candidate.person then
-            e.box=own(frame(overlay,"Box",4))
-            e.boxStroke=NewStroke(e.box,candidate.color,1,0.05)
-            e.corners={}
-            for i=1,8 do
-                local corner=frame(overlay,"BoxCorner",5)
-                corner.BackgroundTransparency=0
-                table.insert(e.objects,corner);table.insert(e.corners,corner)
-            end
-            e.healthTrack=own(frame(overlay,"Healthbar",5))
-            e.healthTrack.BackgroundColor3=Color3.fromRGB(12,12,16)
-            e.healthTrack.BackgroundTransparency=0.15
-            e.healthFill=Instance.new("Frame")
-            e.healthFill.AnchorPoint=Vector2.new(0,1);e.healthFill.Position=UDim2.fromScale(0,1)
-            e.healthFill.BorderSizePixel=0;e.healthFill.Parent=e.healthTrack
-            e.tracer=own(frame(overlay,"Tracer",3))
-            e.tracer.BackgroundTransparency=0.15
-            e.highlight=own(Instance.new("Highlight"))
-            e.highlight.Adornee=obj
-            e.highlight.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
-            e.highlight.FillColor=candidate.color
-            e.highlight.OutlineColor=colors.Text
-            e.highlight.OutlineTransparency=0.2
-            e.highlight.Enabled=false
-            e.highlight.Parent=overlay
-            e.head=own(frame(overlay,"SkeletonHead",8))
-            e.head.BackgroundTransparency=0
-            NewCorner(99,e.head)
-        end
-        return e
-    end
-    local function addSkeleton(e)
-        if e.built or os.clock()<(e.nextBoneBuild or 0) then return end
-        e.nextBoneBuild=os.clock()+1
-        local bones=bonePairs(e.c.obj)
-        if #bones==0 then return end
-        e.built=true
-        e.joints={}
-        local known={}
-        for _,pair in ipairs(bones) do
-            local line=frame(overlay,"SkeletonBone",7)
-            local glow=frame(overlay,"SkeletonGlow",6)
-            line.BackgroundTransparency=0
-            glow.BackgroundTransparency=0.55
-            table.insert(e.objects,line);table.insert(e.objects,glow)
-            table.insert(e.segments,{a=pair[1],b=pair[2],line=line,glow=glow})
-            for _,part in ipairs(pair) do
-                if not known[part] and part.Name~="Head" then
-                    known[part]=true
-                    local joint=frame(overlay,"SkeletonJoint",8)
-                    joint.BackgroundTransparency=0
-                    NewCorner(99,joint)
-                    table.insert(e.objects,joint)
-                    table.insert(e.joints,{part=part,frame=joint})
-                end
-            end
-        end
-    end
-    local function visibleTo(cam,part,char)
-        local params=RaycastParams.new()
-        params.FilterType=Enum.RaycastFilterType.Exclude
-        local exclude={cam}
-        if LocalPlayer.Character then table.insert(exclude,LocalPlayer.Character) end
-        params.FilterDescendantsInstances=exclude
-        local result=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
-        return not result or result.Instance==part or result.Instance:IsDescendantOf(char)
-    end
-    local function collect(cam)
-        local candidates,seen={},{}
-        local function add(obj,person,name,color,limit,plr)
-            if not obj or seen[obj] or obj==LocalPlayer.Character then return end
-            local root=rootPart(obj)
-            if not root then return end
-            local dist=(root.Position-cam.CFrame.Position).Magnitude
-            if dist>limit then return end
-            seen[obj]=true
-            table.insert(candidates,{obj=obj,root=root,person=person,name=name,color=color,dist=dist,plr=plr,limit=limit})
-        end
-        for _,group in ipairs(groups) do
-            if F["ESP"..group.id] then
-                visit(group,function(obj,folderName)
-                    local kind=objectType(obj)
-                    if objectAllowed(group,kind,folderName) then
-                        local limit=math.min(S["ESP"..group.id.."Distance"],group.person and S.ESPDistance or S.ESPWorldDistance)
-                        add(obj,group.person==true,group.label.." / "..kind,palette[O[group.id.."Color"]] or palette.White,limit,nil)
-                        local added=candidates[#candidates]
-                        if added and added.obj==obj and not added.group then added.group=group;added.kind=kind;added.folderName=folderName end
-                    end
-                end)
-            end
-        end
-        table.sort(candidates,function(a,b)
-            if a.person~=b.person then return a.person end
-            return a.dist<b.dist
-        end)
-        local keep={}
-        local limit=math.min(#candidates,options.LowPerformance and math.min(options.MaxObjects,60) or options.MaxObjects)
-        for i=1,limit do
-            local c=candidates[i]
-            keep[c.obj]=true
-            entryFor(c)
-        end
-        for obj,e in pairs(tracked) do if not keep[obj] then destroyEntry(e);tracked[obj]=nil end end
-    end
-    local function drawESP(cam)
-        for obj,e in pairs(tracked) do
-            local c=e.c
-            if not obj.Parent or not e.root.Parent then
-                destroyEntry(e);tracked[obj]=nil
-            else
-                local dist=(e.root.Position-cam.CFrame.Position).Magnitude
-                local inRange=dist<=c.limit
-                if c.group then
-                    local limit=math.min(S["ESP"..c.group.id.."Distance"],c.group.person and S.ESPDistance or S.ESPWorldDistance)
-                    inRange=F["ESP"..c.group.id] and dist<=limit and objectAllowed(c.group,objectType(obj),c.folderName)
-                end
-                local color=c.group and (palette[O[c.group.id.."Color"]] or palette.White) or c.color
-                local hum=c.person and obj:FindFirstChildOfClass("Humanoid")
-                if c.plr and hum and hum.Health<=0 then inRange=false end
-                if c.person and inRange and (options.SkeletonVisibility ) and os.clock()>=(e.nextVisibility or 0) then
-                    e.nextVisibility=os.clock()+0.2
-                    e.visible=visibleTo(cam,e.root,obj)
-                end
-                local head=c.person and obj:FindFirstChild("Head",true)
-                local point=(head and head:IsA("BasePart")) and head.Position+Vector3.new(0,0.8,0) or e.root.Position+Vector3.new(0,1,0)
-                local pos,on=cam:WorldToViewportPoint(point)
-                local show=inRange and on and pos.Z>0
-                local showLabel=not c.person or (c.plr and options.PlayerESP) or (not c.plr and options.Sleepers)
-                e.text.Visible=false
-                if show and showLabel then
-                    local parts={}
-                    if (c.person and options.Names) or (not c.person and options.WorldNames) then
-                        local name=c.name
-                        if c.plr then
-                            if options.PlayerNameStyle=="Username" then name=c.plr.Name
-                            elseif options.PlayerNameStyle=="Both" then name=c.plr.DisplayName.." (@"..c.plr.Name..")" end
-                        end
-                        table.insert(parts,name)
-                    end
-                    if (c.person and options.Distance) or (not c.person and options.WorldDistance) then table.insert(parts,string.format("%.0f studs",dist)) end
-                    if c.person and options.Health and hum then table.insert(parts,string.format("%.0f HP",hum.Health)) end
-                    if c.plr and options.TeamName and c.plr.Team then table.insert(parts,c.plr.Team.Name) end
-                    if c.person and options.EquippedTool then
-                        local tool=obj:FindFirstChildOfClass("Tool")
-                        if tool then table.insert(parts,tool.Name) end
-                    end
-                    e.text.Text=table.concat(parts,"  |  ")
-                    e.text.TextColor3=color
-                    e.text.Position=UDim2.fromOffset(pos.X,pos.Y)
-                    local fontSize=c.person and options.PlayerTextSize or 13
-                    e.text.TextSize=math.clamp(fontSize-dist/220,9,fontSize)
-                    e.text.Size=UDim2.fromOffset(300,math.max(22,e.text.TextSize+8))
-                    e.text.TextTruncate=Enum.TextTruncate.AtEnd
-                    e.text.BackgroundColor3=colors.Background
-                    e.text.BackgroundTransparency=c.person and options.LabelBackground and 0.35 or 1
-                    e.text.Visible=#parts>0
-                end
-                if c.person then
-                    e.highlight.Enabled=inRange and options.Chams
-                    e.highlight.FillColor=color
-                    e.highlight.DepthMode=options.ChamsMode=="Visible only" and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
-                    e.highlight.FillTransparency=options.ChamsMode=="Outline only" and 1 or 1-options.ChamsOpacity/100
-                    e.box.Visible=false
-                    e.healthTrack.Visible=false
-                    e.tracer.Visible=false
-                    for _,corner in ipairs(e.corners) do corner.Visible=false end
-                    if inRange and showLabel and options.Tracers then
-                        local p,screen=cam:WorldToViewportPoint(e.root.Position)
-                        if screen and p.Z>0 then
-                            local originY=options.TracerOrigin=="Top" and 0 or options.TracerOrigin=="Center" and cam.ViewportSize.Y/2 or cam.ViewportSize.Y
-                            local originX=cam.ViewportSize.X/2
-                            local dx,dy=p.X-originX,p.Y-originY
-                            local length=math.sqrt(dx*dx+dy*dy)
-                            if length>1 then
-                                e.tracer.Position=UDim2.fromOffset(originX+dx/2,originY+dy/2)
-                                e.tracer.Size=UDim2.fromOffset(1,length)
-                                e.tracer.Rotation=math.deg(math.atan2(-dx,dy))
-                                e.tracer.BackgroundColor3=color;e.tracer.Visible=true
-                            end
-                        end
-                    end
-                    if inRange and (options.Boxes or options.Healthbar) and showLabel and obj:IsA("Model") then
-                        local cf,size=obj:GetBoundingBox()
-                        local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
-                        local valid=true
-                        for _,x in ipairs({-1,1}) do for _,y in ipairs({-1,1}) do for _,z in ipairs({-1,1}) do
-                            local v=cam:WorldToViewportPoint(cf:PointToWorldSpace(Vector3.new(size.X*x,size.Y*y,size.Z*z)/2))
-                            if v.Z<=0 then valid=false end
-                            minX=math.min(minX,v.X);minY=math.min(minY,v.Y);maxX=math.max(maxX,v.X);maxY=math.max(maxY,v.Y)
-                        end end end
-                        if valid and maxX>0 and maxY>0 and minX<cam.ViewportSize.X and minY<cam.ViewportSize.Y then
-                            local w,h=maxX-minX,maxY-minY
-                            local thickness=options.BoxThickness
-                            if options.Boxes and options.BoxStyle=="Corners" then
-                                local length=math.max(1,math.min(w,h)*0.25)
-                                local n=0
-                                for _,x in ipairs({minX,maxX}) do for _,y in ipairs({minY,maxY}) do
-                                    local sx=x==minX and 1 or -1
-                                    local sy=y==minY and 1 or -1
-                                    n+=1;local horizontal=e.corners[n]
-                                    horizontal.Position=UDim2.fromOffset(x+sx*length/2,y)
-                                    horizontal.Size=UDim2.fromOffset(length,thickness)
-                                    horizontal.BackgroundColor3=color;horizontal.Visible=true
-                                    n+=1;local vertical=e.corners[n]
-                                    vertical.Position=UDim2.fromOffset(x,y+sy*length/2)
-                                    vertical.Size=UDim2.fromOffset(thickness,length)
-                                    vertical.BackgroundColor3=color;vertical.Visible=true
-                                end end
-                            elseif options.Boxes then
-                                e.box.Size=UDim2.fromOffset(w,h)
-                                e.box.Position=UDim2.fromOffset((minX+maxX)/2,(minY+maxY)/2)
-                                e.boxStroke.Color=color;e.boxStroke.Thickness=thickness
-                                e.box.BackgroundColor3=color
-                                e.box.BackgroundTransparency=options.BoxStyle=="Filled" and 0.85 or 1
-                                e.box.Visible=true
-                            end
-                            if options.Healthbar and hum and hum.MaxHealth>0 then
-                                local fraction=math.clamp(hum.Health/hum.MaxHealth,0,1)
-                                e.healthTrack.Position=UDim2.fromOffset(minX-5,(minY+maxY)/2)
-                                e.healthTrack.Size=UDim2.fromOffset(4,h)
-                                e.healthFill.Size=UDim2.fromScale(1,fraction)
-                                e.healthFill.BackgroundColor3=Color3.fromRGB(245,100,100):Lerp(Color3.fromRGB(100,225,145),fraction)
-                                e.healthTrack.Visible=true
-                            end
-                        end
-                    end
-                    if options.SkeletonESP and inRange then addSkeleton(e) end
-                    local color=options.SkeletonVisibility and (e.visible and color or Color3.fromRGB(245,124,145)) or color
-                    local scale=math.clamp(35/math.max(35,dist),0.06,1)
-                    e.head.Visible=false
-                    if options.SkeletonESP and inRange and head and head:IsA("BasePart") then
-                        local p,screen=cam:WorldToViewportPoint(head.Position)
-                        if screen and p.Z>0 then
-                            local size=math.max(1,7*scale)
-                            e.head.Size=UDim2.fromOffset(size,size)
-                            e.head.Position=UDim2.fromOffset(p.X,p.Y)
-                            e.head.BackgroundColor3=color
-                            e.head.Visible=true
-                        end
-                    end
-                    for _,joint in ipairs(e.joints or {}) do
-                        joint.frame.Visible=false
-                        if options.SkeletonESP and options.SkeletonJoints and inRange and dist<140 and not options.LowPerformance and joint.part.Parent then
-                            local p,screen=cam:WorldToViewportPoint(joint.part.Position)
-                            if screen and p.Z>0 then
-                                local size=math.max(1,3*scale)
-                                joint.frame.Size=UDim2.fromOffset(size,size)
-                                joint.frame.Position=UDim2.fromOffset(p.X,p.Y)
-                                joint.frame.BackgroundColor3=color
-                                joint.frame.Visible=true
-                            end
-                        end
-                    end
-                    for _,seg in ipairs(e.segments) do
-                        local visible=false
-                        if options.SkeletonESP and inRange and seg.a.Parent and seg.b.Parent then
-                            local a,oa=cam:WorldToViewportPoint(seg.a.Position)
-                            local b,ob=cam:WorldToViewportPoint(seg.b.Position)
-                            local dx,dy=b.X-a.X,b.Y-a.Y
-                            local len=math.sqrt(dx*dx+dy*dy)
-                            visible=oa and ob and a.Z>0 and b.Z>0 and len>=2
-                            if visible then
-                                local mid=UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2)
-                                local rotation=math.deg(math.atan2(-dx,dy))
-                                seg.line.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*scale),math.max(1,len*0.25)),len)
-                                seg.line.Position=mid;seg.line.Rotation=rotation;seg.line.BackgroundColor3=color
-                                seg.glow.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*3*scale),math.max(1,len*0.45)),len)
-                                seg.glow.Position=mid;seg.glow.Rotation=rotation;seg.glow.BackgroundColor3=color
-                            end
-                        end
-                        seg.line.Visible=visible
-                        seg.glow.Visible=visible and options.SkeletonGlow and not options.LowPerformance and dist<140
-                    end
-                end
-            end
-        end
-    end
-
-        local lastScan=0
-        UI.ClearWorldESP=clearESP
-        function UI.UpdateWorldESP(cam,now,budget)
-            local enabled=false
-            for _,group in ipairs(groups) do if F["ESP"..group.id] then enabled=true;break end end
-            if not State.KeyAuthorized or not enabled then
-                if next(tracked) then clearESP() end
-                lastScan=0;return
-            end
-            if now>=lastScan then lastScan=now+(budget and 1 or 0.5);collect(cam) end
-            drawESP(cam)
-        end
         function UI.RestoreESPOptions(data)
             if type(data)=="table" then
                 if data.ChamsStyle=="Filled" then data=table.clone(data);data.ChamsStyle="Through walls" end
@@ -5010,7 +4486,6 @@ do
             for _,sync in pairs(updates) do sync() end
             for key,ref in pairs(featureRefs) do ref.SetState(F[key]==true,true) end
             for key,ref in pairs(sliderRefs) do ref.Set(S[key]) end
-            lastScan=0
         end
         function UI.ResetESPOptions()
             for k,v in pairs(defaults) do O[k]=v end
@@ -5777,288 +5252,136 @@ do
     end)
 end
 
+-- Local, user-initiated script editor. No remote module fetching or autorun.
 do
-    local page = Pages.World
-    CreateSectionLabel(page, "Environment", 1)
-    CreateSlider(page, "Time of day", 0, 24, State.Sliders.TimeOfDay, 2, function(v)
-        State.Sliders.TimeOfDay = v
-        Lighting.ClockTime = v
-    end, 1)
-    CreateSlider(page, "Gravity", 0, 400, State.Sliders.Gravity, 3, function(v)
-        State.Sliders.Gravity = v
-        Workspace.Gravity = v
-    end, 1)
-    CreateToggle(page, "Remove Fog", false, 4, function(v)
-        State.Features.RemoveFog = v
-        ApplyRemoveFog(v)
-    end, "RemoveFog")
-    UI.FullbrightToggle = CreateToggle(page, "Fullbright", false, 5, function(v)
-        State.Features.Fullbright = v
-        ApplyFullbright(v)
-    end, "Fullbright")
-    CreateSectionLabel(page,"Custom skybox",10)
-    local faces={"SkyboxBk","SkyboxDn","SkyboxFt","SkyboxLf","SkyboxRt","SkyboxUp"}
-    local inputs={}
-    local savedSky
-    local ownSky
-    for i,face in ipairs(faces) do
-        local input=Instance.new("TextBox")
-        input.Size=UDim2.new(1,0,0,34)
-        input.LayoutOrder=10+i
-        input.BackgroundColor3=CONFIG.Colors.Panel
-        input.TextColor3=CONFIG.Colors.Text
-        input.PlaceholderColor3=CONFIG.Colors.SubText
-        input.Font=Enum.Font.Gotham
-        input.TextSize=12
-        input.PlaceholderText=face.." asset ID"
-        input.Text=""
-        input.ClearTextOnFocus=false
-        input.Parent=page
-        NewCorner(6,input)
-        inputs[face]=input
-    end
-    function UI.RestoreSkybox()
-        if ownSky then ownSky:Destroy(); ownSky=nil end
-        if savedSky then
-            for _,sky in ipairs(savedSky) do if not sky.Parent then sky.Parent=Lighting end end
-            savedSky=nil
+    local function buildExecutor(page)
+        CreateSectionLabel(page, "Script editor", 1)
+        local description = Instance.new("TextLabel")
+        description.Size = UDim2.new(1, 0, 0, 32)
+        description.BackgroundTransparency = 1
+        description.TextColor3 = CONFIG.Colors.SubText
+        description.Font = Enum.Font.Gotham
+        description.TextSize = 12
+        description.TextWrapped = true
+        description.TextXAlignment = Enum.TextXAlignment.Left
+        description.Text = "Paste or write Luau code. Only run scripts you trust."
+        description.LayoutOrder = 2
+        description.Parent = page
+
+        local editor = Instance.new("ScrollingFrame")
+        editor.Name = "ExecutorEditor"
+        editor.Size = UDim2.new(1, 0, 0, 290)
+        editor.LayoutOrder = 3
+        editor.BackgroundColor3 = CONFIG.Colors.Panel
+        editor.BorderSizePixel = 0
+        editor.CanvasSize = UDim2.new()
+        editor.ScrollBarThickness = 4
+        editor.ScrollBarImageColor3 = CONFIG.Colors.Accent
+        editor.ScrollingDirection = Enum.ScrollingDirection.XY
+        editor.Parent = page
+        NewCorner(8, editor)
+        NewStroke(editor, CONFIG.Colors.Stroke, 1, 0.3)
+
+        local input = Instance.new("TextBox")
+        input.Name = "Source"
+        input.Size = UDim2.new(1, -24, 1, -24)
+        input.Position = UDim2.fromOffset(12, 12)
+        input.BackgroundTransparency = 1
+        input.TextColor3 = CONFIG.Colors.Text
+        input.PlaceholderColor3 = CONFIG.Colors.SubText
+        input.Font = Enum.Font.Code
+        input.TextSize = 14
+        input.TextXAlignment = Enum.TextXAlignment.Left
+        input.TextYAlignment = Enum.TextYAlignment.Top
+        input.MultiLine = true
+        input.TextWrapped = false
+        input.ClearTextOnFocus = false
+        input.Text = ""
+        input.PlaceholderText = "-- Enter your Luau script here"
+        input.Parent = editor
+        UI.ExecutorInput = input
+
+        local status = Instance.new("TextLabel")
+        status.Name = "ExecutorStatus"
+        status.Size = UDim2.new(1, 0, 0, 68)
+        status.LayoutOrder = 4
+        status.BackgroundColor3 = CONFIG.Colors.Panel
+        status.TextColor3 = CONFIG.Colors.SubText
+        status.Font = Enum.Font.Code
+        status.TextSize = 12
+        status.TextWrapped = true
+        status.TextXAlignment = Enum.TextXAlignment.Left
+        status.TextYAlignment = Enum.TextYAlignment.Top
+        status.Text = "Ready."
+        status.Parent = page
+        NewCorner(8, status)
+        local padding = Instance.new("UIPadding")
+        padding.PaddingLeft = UDim.new(0, 10)
+        padding.PaddingRight = UDim.new(0, 10)
+        padding.PaddingTop = UDim.new(0, 8)
+        padding.Parent = status
+
+        local function setStatus(message)
+            if status.Parent then status.Text = tostring(message):sub(1, 1200) end
         end
-    end
-    CreateActionButton(page,"Apply custom skybox",17,function()
-        local ids={}
-        for _,face in ipairs(faces) do
-            local id=inputs[face].Text:match("^%s*(%d+)%s*$") or inputs[face].Text:match("^rbxassetid://(%d+)$")
-            if not id then if Notify then Notify("Skybox","Enter six valid Roblox asset IDs.",true) end return end
-            ids[face]="rbxassetid://"..id
+        local function resize()
+            if not input.Parent then return end
+            local w = math.max(editor.AbsoluteSize.X - 24, input.TextBounds.X + 24)
+            local h = math.max(editor.AbsoluteSize.Y - 24, input.TextBounds.Y + 24)
+            local wanted = UDim2.fromOffset(w, h)
+            if input.Size ~= wanted then input.Size = wanted end
+            editor.CanvasSize = UDim2.fromOffset(w + 24, h + 24)
         end
-        UI.RestoreSkybox()
-        savedSky={}
-        for _,obj in ipairs(Lighting:GetChildren()) do if obj:IsA("Sky") then table.insert(savedSky,obj);obj.Parent=nil end end
-        ownSky=Instance.new("Sky")
-        for face,id in pairs(ids) do ownSky[face]=id end
-        ownSky.Parent=Lighting
-    end)
-    CreateActionButton(page,"Restore original skybox",18,UI.RestoreSkybox)
-end
+        input:GetPropertyChangedSignal("TextBounds"):Connect(resize)
+        editor:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 
-
-do
-    UI.LuaRunner = UI.LuaRunner or {}
-    UI.LuaRunner.Files = {}
-    UI.LuaRunner.Selected = nil
-    UI.LuaRunner.Guis = {}
-
-    UI.LuaFolderURL = "https://api.github.com/repos/BravoBuilds/BravoHack/contents/Lua%27s?ref=main"
-
-    local env = type(getgenv) == "function" and getgenv() or _G
-    env.BravoHackAPI = env.BravoHackAPI or {}
-    env.BravoHackAPI.State = State
-    env.BravoHackAPI.UI = UI
-    env.BravoHackAPI.Config = CONFIG
-    env.BravoHackAPI.Notify = function(title, body)
-        if Notify then Notify(title, body, true) end
-    end
-    env.BravoHackAPI.RegisterLuaGui = function(name, gui)
-        if name and gui then UI.LuaRunner.Guis[name] = gui end
-    end
-    env.BravoHackAPI.CloseLuaGui = function(name)
-        local gui = UI.LuaRunner.Guis[name]
-        if gui then
-            pcall(function() gui:Destroy() end)
-            UI.LuaRunner.Guis[name] = nil
-        end
-        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        if pg then
-            local existing = pg:FindFirstChild(name)
-            if existing then pcall(function() existing:Destroy() end) end
-        end
-    end
-
-    UI.LuaRunner.Refresh = function()
-        local ok, body = pcall(function()
-            return game:HttpGet(UI.LuaFolderURL, true)
-        end)
-        if not ok or type(body) ~= "string" then
-            if Notify then Notify("Lua", "Could not load the Lua folder.", true) end
-            return false
-        end
-
-        local decodeOk, data = pcall(function()
-            return game:GetService("HttpService"):JSONDecode(body)
-        end)
-        if not decodeOk or type(data) ~= "table" then
-            if Notify then Notify("Lua", "Invalid Lua folder response.", true) end
-            return false
-        end
-
-        UI.LuaRunner.Files = {}
-        for _, item in ipairs(data) do
-            if type(item) == "table" and item.type == "file" and type(item.name) == "string"
-                and item.name:lower():sub(-4) == ".lua" and type(item.download_url) == "string" then
-                UI.LuaRunner.Files[#UI.LuaRunner.Files + 1] = item
-            end
-        end
-
-        table.sort(UI.LuaRunner.Files, function(a, b)
-            return a.name:lower() < b.name:lower()
-        end)
-
-        if UI.LuaRunner.List then
-            for _, child in ipairs(UI.LuaRunner.List:GetChildren()) do
-                if child:IsA("TextButton") then child:Destroy() end
-            end
-
-            for _, item in ipairs(UI.LuaRunner.Files) do
-                local button = Instance.new("TextButton")
-                button.Size = UDim2.new(1, -8, 0, 30)
-                button.BackgroundColor3 = item.name == UI.LuaRunner.Selected and Color3.fromRGB(32, 34, 40) or Color3.fromRGB(27, 27, 31)
-                button.BorderSizePixel = 0
-                button.Font = Enum.Font.GothamMedium
-                button.TextSize = 11
-                button.TextColor3 = CONFIG.Colors.Text
-                button.TextXAlignment = Enum.TextXAlignment.Left
-                button.Text = "  " .. item.name
-                button.AutoButtonColor = false
-                button.Parent = UI.LuaRunner.List
-                NewCorner(4, button)
-                button.MouseButton1Click:Connect(function()
-                    UI.LuaRunner.Selected = item.name
-                    if UI.LuaRunner.Status then
-                        UI.LuaRunner.Status.Text = "Selected: " .. item.name
-                    end
-                    UI.LuaRunner.Refresh()
-                end)
-            end
-        end
-
-        if Notify then Notify("Lua", tostring(#UI.LuaRunner.Files) .. " Lua module(s) found.", true) end
-        return true
-    end
-
-    UI.LuaRunner.RunSelected = function()
-        local selected
-        for _, item in ipairs(UI.LuaRunner.Files) do
-            if item.name == UI.LuaRunner.Selected then
-                selected = item
-                break
-            end
-        end
-
-        if not selected then
-            if Notify then Notify("Lua", "Select a Lua module first.", true) end
-            return false
-        end
-
-        local ok, source = pcall(function()
-            return game:HttpGet(selected.download_url, true)
-        end)
-        if not ok or type(source) ~= "string" or source == "" then
-            if Notify then Notify("Lua", "Could not download " .. selected.name .. ".", true) end
-            return false
-        end
-
-        if type(loadstring) ~= "function" then
-            if Notify then Notify("Lua", "loadstring is unavailable in this executor.", true) end
-            return false
-        end
-
-        local compileOk, chunk = pcall(loadstring, source)
-        if not compileOk or type(chunk) ~= "function" then
-            if Notify then Notify("Lua", "Compile error: " .. tostring(chunk), true) end
-            return false
-        end
-
-        local runOk, err = pcall(chunk)
-        if Notify then
-            Notify("Lua", runOk and ("Ran " .. selected.name .. ".") or ("Run error in " .. selected.name .. ": " .. tostring(err)), true)
-        end
-        return runOk
-    end
-
-    UI.LuaRunner.CloseAll = function()
-        for name, gui in pairs(UI.LuaRunner.Guis) do
-            pcall(function()
-                if gui and gui.Parent then gui:Destroy() end
+        local busy = false
+        CreateActionButton(page, "Execute", 5, function()
+            if busy or not State.KeyAuthorized or _G.__BravoHackUnloaded then return end
+            local source = input.Text
+            if not source:find("%S") then setStatus("Enter a script first."); return end
+            if #source > 250000 then setStatus("Script exceeds 250,000 bytes."); return end
+            if type(loadstring) ~= "function" then setStatus("loadstring is unavailable in this environment."); return end
+            busy = true
+            setStatus("Compiling...")
+            task.spawn(function()
+                local ok, chunk, compileError = pcall(loadstring, source)
+                if not ok or type(chunk) ~= "function" then
+                    busy = false
+                    setStatus("Compile error: " .. tostring(ok and compileError or chunk))
+                    return
+                end
+                if not State.KeyAuthorized or _G.__BravoHackUnloaded or not input.Parent then busy = false; return end
+                setStatus("Running...")
+                local ran, result = pcall(chunk)
+                busy = false
+                setStatus(ran and "Execution finished." or "Runtime error: " .. tostring(result))
             end)
-            UI.LuaRunner.Guis[name] = nil
-        end
-        pcall(function()
-            local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-            if pg then
-                local inventoryGui = pg:FindFirstChild("BravoHackInventoryLua")
-                if inventoryGui then inventoryGui:Destroy() end
+        end)
+        CreateActionButton(page, "Clear", 6, function()
+            input.Text = ""
+            if not busy then setStatus("Editor cleared.") end
+        end)
+        CreateActionButton(page, "Copy", 7, function()
+            local copy = setclipboard or toclipboard or set_clipboard
+            if type(copy) ~= "function" then setStatus("Clipboard API unavailable."); return end
+            local ok = pcall(copy, input.Text)
+            setStatus(ok and "Script copied." or "Clipboard copy failed.")
+        end)
+        CreateActionButton(page, "Paste", 8, function()
+            local read = getclipboard or readclipboard or get_clipboard
+            if type(read) ~= "function" then input:CaptureFocus();setStatus("Use Ctrl+V to paste.");return end
+            local ok, value = pcall(read)
+            if ok and type(value) == "string" and #value <= 250000 then
+                input.Text = value
+                setStatus("Script pasted.")
+            else
+                setStatus("Clipboard is unavailable or too large.")
             end
         end)
+        task.defer(resize)
     end
-end
-
-do
-    local page = Pages.Lua
-    CreateSectionLabel(page, "Lua Modules", 1)
-
-    local info = Instance.new("TextLabel")
-    info.Size = UDim2.new(1, 0, 0, 42)
-    info.BackgroundTransparency = 1
-    info.Font = Enum.Font.Gotham
-    info.TextSize = 11
-    info.TextColor3 = CONFIG.Colors.SubText
-    info.TextWrapped = true
-    info.TextXAlignment = Enum.TextXAlignment.Left
-    info.Text = "Modules are loaded from BravoHack/Lua's. Add a .lua file in GitHub, press Refresh, select it, then run it."
-    info.LayoutOrder = 2
-    info.Parent = page
-
-    UI.LuaRunner.Status = Instance.new("TextLabel")
-    UI.LuaRunner.Status.Size = UDim2.new(1, 0, 0, 24)
-    UI.LuaRunner.Status.BackgroundTransparency = 1
-    UI.LuaRunner.Status.Font = Enum.Font.GothamMedium
-    UI.LuaRunner.Status.TextSize = 11
-    UI.LuaRunner.Status.TextColor3 = CONFIG.Colors.SubText
-    UI.LuaRunner.Status.TextXAlignment = Enum.TextXAlignment.Left
-    UI.LuaRunner.Status.Text = "Selected: none"
-    UI.LuaRunner.Status.LayoutOrder = 3
-    UI.LuaRunner.Status.Parent = page
-
-    UI.LuaRunner.List = Instance.new("ScrollingFrame")
-    UI.LuaRunner.List.Size = UDim2.new(1, 0, 0, 180)
-    UI.LuaRunner.List.BackgroundColor3 = CONFIG.Colors.Panel
-    UI.LuaRunner.List.BackgroundTransparency = 0.08
-    UI.LuaRunner.List.BorderSizePixel = 0
-    UI.LuaRunner.List.ScrollBarThickness = 4
-    UI.LuaRunner.List.ScrollBarImageColor3 = CONFIG.Colors.Accent
-    UI.LuaRunner.List.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    UI.LuaRunner.List.CanvasSize = UDim2.new()
-    UI.LuaRunner.List.LayoutOrder = 4
-    UI.LuaRunner.List.Parent = page
-    NewCorner(5, UI.LuaRunner.List)
-    NewStroke(UI.LuaRunner.List, CONFIG.Colors.Stroke, 1, 0.45)
-
-    UI.LuaRunner.Layout = Instance.new("UIListLayout")
-    UI.LuaRunner.Layout.Padding = UDim.new(0, 3)
-    UI.LuaRunner.Layout.Parent = UI.LuaRunner.List
-
-    CreateActionButton(page, "Refresh Lua modules", 5, function()
-        UI.LuaRunner.Refresh()
-    end)
-
-    CreateActionButton(page, "Run selected Lua", 6, function()
-        UI.LuaRunner.RunSelected()
-    end)
-
-    CreateActionButton(page, "Run Inventory View module", 7, function()
-        UI.LuaRunner.Selected = "InventoryView.lua"
-        UI.LuaRunner.RunSelected()
-    end)
-
-    CreateActionButton(page, "Open Lua folder", 8, function()
-        pcall(function()
-            game:GetService("GuiService"):OpenBrowserWindow("https://github.com/BravoBuilds/BravoHack/tree/main/Lua%27s")
-        end)
-    end)
-
-    task.defer(function()
-        UI.LuaRunner.Refresh()
-    end)
+    buildExecutor(Pages.Executor)
 end
 
 LoadDex = function()
@@ -6504,7 +5827,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "AutoFPSOptimization", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -6550,7 +5873,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "AutoFPSOptimization", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -6646,7 +5969,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "AutoFPSOptimization", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -6671,13 +5994,13 @@ local function ApplyConfig(cfg)
     if RebindMenuToggle then pcall(RebindMenuToggle) end
     for _,entry in pairs(FeatureKeybindRefs) do if entry.Sync then entry.Sync() end end
     for k, v in pairs(cfg.Sliders or {}) do
-        State.Sliders[k] = v
+        if State.Sliders[k] ~= nil then State.Sliders[k] = v end
     end
     if UI.FreecamSpeedSlider and type(State.Sliders.FreecamSpeed) == "number" then
         UI.FreecamSpeedSlider.Set(math.clamp(State.Sliders.FreecamSpeed, 10, 300))
     end
     for k, v in pairs(cfg.Features or {}) do
-        State.Features[k] = v
+        if State.Features[k] ~= nil then State.Features[k] = v end
     end
     for key,ref in pairs(UI.MovementSliders or {}) do
         if type(State.Sliders[key])=="number" then ref.Set(State.Sliders[key]) end
@@ -6695,10 +6018,6 @@ local function ApplyConfig(cfg)
     if UI.SyncPerformance then UI.SyncPerformance() end
     if UI.RestoreESPOptions then UI.RestoreESPOptions(cfg.ESPOptions) end
     if UI.RestoreFavorites then UI.RestoreFavorites(cfg.Favorites) end
-    if UI.FullbrightToggle and UI.FullbrightToggle.Get() ~= (State.Features.Fullbright == true) then
-        UI.FullbrightToggle.SetState(State.Features.Fullbright == true, true)
-    end
-    ApplyFullbright(State.Features.Fullbright == true)
     if cfg.AimTargetPart then State.AimTargetPart = cfg.AimTargetPart end
     if cfg.TriggerbotTargetPart then State.TriggerbotTargetPart = cfg.TriggerbotTargetPart end
     State.ProtectedPlayers = {}
@@ -6718,10 +6037,7 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
-    pcall(function() if UI.ClearWorldESP then UI.ClearWorldESP() end end)
-    pcall(function() if UI.RestoreFullbright then UI.RestoreFullbright() end end)
     pcall(function() if UI.RestorePerformance then UI.RestorePerformance() end end)
-    pcall(function() if UI.RestoreSkybox then UI.RestoreSkybox() end end)
     pcall(function() if UI.RestoreThirdPerson then UI.RestoreThirdPerson() end end)
     pcall(function() if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end end)
     pcall(function() DisableFly() end)
@@ -6747,7 +6063,6 @@ local function UnloadMenu()
     pcall(function() if FreecamStatusLabel then FreecamStatusLabel:Destroy() end end)
     pcall(function() for plr in pairs(ToolViewerObjects) do RemoveToolViewerForPlayer(plr) end end)
     pcall(function() RestoreSilentAimHook() end)
-    pcall(function() if UI.LuaRunner and UI.LuaRunner.CloseAll then UI.LuaRunner.CloseAll() end end)
     pcall(function() State.StopSpectatingSelectedPlayer() end)
     pcall(function() DisableFreecam() end)
     pcall(function() DisableForceField() end)
@@ -6854,9 +6169,7 @@ do
     UI.PerformanceSliders.UtilityUpdateHz=CreateSlider(page, "Utility refresh rate (Hz)", 1, 15, State.Sliders.UtilityUpdateHz, 24, function(v) State.Sliders.UtilityUpdateHz = v end)
     UI.PerformanceSliders.RadarUpdateHz=CreateSlider(page, "Radar refresh rate (Hz)", 5, 60, State.Sliders.RadarUpdateHz, 25, function(v) State.Sliders.RadarUpdateHz = v end)
     _G.__BravoHackRestoreVisualSettings=function()
-        UI.RestoreFullbright()
         UI.RestorePerformance()
-        if UI.RestoreSkybox then UI.RestoreSkybox() end
     end
     function UI.SyncPerformance()
         for key,ref in pairs(UI.PerformanceToggles) do ref.SetState(State.Features[key]==true,true) end
@@ -7048,7 +6361,7 @@ do
             if Notify then Notify("Config","Invalid settings JSON.",true) end return
         end
         local clean={Sliders={},Features={},Keybinds={},ProtectedPlayers=State.ProtectedPlayers,ESPOptions=data.ESPOptions,Favorites=data.Favorites}
-        local ranges={ESPSleepersDistance={50,5000},ESPCropsDistance={50,5000},ESPOresDistance={50,5000},ESPAirdropsDistance={50,5000},ESPWorldDistance={50,5000},ESPMaxObjects={25,250},ESPBoxThickness={1,5},ESPTextSize={10,22},ESPChamsOpacity={0,100},ESPLootDistance={50,5000},ESPVehiclesDistance={50,5000},ESPNPCDistance={50,5000},ESPCustomDistance={50,5000},CrosshairStyle={1,15},CrosshairSize={3,48},CrosshairThickness={1,8},CrosshairGap={0,20},CrosshairOpacity={10,100},CrosshairRotation={0,360},CrosshairSpinSpeed={10,720},CrosshairRGBSpeed={1,10},CrosshairRed={0,255},CrosshairGreen={0,255},CrosshairBlue={0,255},ParticleReduction={0,100},VisualUpdateHz={10,60},VisibilityUpdateHz={2,20},UtilityUpdateHz={1,15},RadarUpdateHz={5,60},FreecamSpeed={10,300},ThirdPersonDistance={4,25},WalkSpeed={16,200},JumpPower={50,300},JumpHeight={1,50},SprintSpeed={16,200},SlowWalkSpeed={2,16},MovementRefreshHz={2,30},FlySpeed={10,300},FlyBoostMultiplier={1,4},SpinSpeed={45,1440},AimFOV={20,1000},AimSmoothness={0.05,1},AimbotMaxDistance={50,3000},AimbotHitChance={1,100},AimbotPredictionAmount={0,0.5},AimScanHz={10,60},AimLockRelease={1,2},SilentAimFOV={20,1000},SilentAimHitChance={1,100},SilentAimPredictionAmount={0,0.5},TriggerbotFOV={5,300},TriggerbotDelay={0,0.5},TriggerbotCooldown={0.05,1},TriggerbotHitChance={1,100},CameraFOV={30,120},UIScale={0.7,1.3},ESPDistance={50,5000},Gravity={0,400},TimeOfDay={0,24},SkeletonThickness={1,6},SkeletonGlowThickness={2,12},SkeletonJointSize={2,14},SkeletonHeadSize={4,20},SkeletonHeadTargetSize={8,28},SkeletonGlowRange={20,1000},SkeletonJointRange={20,1000},RadarRange={1,5000},RadarSize={25,250}}
+        local ranges={ESPBoxThickness={1,5},ESPTextSize={10,22},ESPChamsOpacity={0,100},CrosshairStyle={1,15},CrosshairSize={3,48},CrosshairThickness={1,8},CrosshairGap={0,20},CrosshairOpacity={10,100},CrosshairRotation={0,360},CrosshairSpinSpeed={10,720},CrosshairRGBSpeed={1,10},CrosshairRed={0,255},CrosshairGreen={0,255},CrosshairBlue={0,255},ParticleReduction={0,100},VisualUpdateHz={10,60},VisibilityUpdateHz={2,20},UtilityUpdateHz={1,15},RadarUpdateHz={5,60},FreecamSpeed={10,300},ThirdPersonDistance={4,25},WalkSpeed={16,200},JumpPower={50,300},JumpHeight={1,50},SprintSpeed={16,200},SlowWalkSpeed={2,16},MovementRefreshHz={2,30},FlySpeed={10,300},FlyBoostMultiplier={1,4},SpinSpeed={45,1440},AimFOV={20,1000},AimSmoothness={0.05,1},AimbotMaxDistance={50,3000},AimbotHitChance={1,100},AimbotPredictionAmount={0,0.5},AimScanHz={10,60},AimLockRelease={1,2},SilentAimFOV={20,1000},SilentAimHitChance={1,100},SilentAimPredictionAmount={0,0.5},TriggerbotFOV={5,300},TriggerbotDelay={0,0.5},TriggerbotCooldown={0.05,1},TriggerbotHitChance={1,100},CameraFOV={30,120},UIScale={0.7,1.3},ESPDistance={50,5000},SkeletonThickness={1,6},SkeletonGlowThickness={2,12},SkeletonJointSize={2,14},SkeletonHeadSize={4,20},SkeletonHeadTargetSize={8,28},SkeletonGlowRange={20,1000},SkeletonJointRange={20,1000},RadarRange={1,5000},RadarSize={25,250}}
         for key,value in pairs(data.Sliders) do
             if type(State.Sliders[key])=="number" and type(value)=="number" and value==value and math.abs(value)<100000 then
                 local range=ranges[key]
@@ -7075,12 +6388,6 @@ do
         for _, sref in ipairs(SliderRefs) do sref.ref.Set(sref.default) end
         if UI.ResetESPOptions then UI.ResetESPOptions() end
         if Camera then Camera.FieldOfView = Originals.FieldOfView end
-        Workspace.Gravity = Originals.Gravity
-        Lighting.FogEnd = Originals.FogEnd
-        Lighting.Brightness = Originals.Brightness
-        Lighting.ClockTime = Originals.ClockTime
-        Lighting.OutdoorAmbient = Originals.OutdoorAmbient
-        Lighting.GlobalShadows = Originals.GlobalShadows
         for _, t in ipairs(ToggleRefs) do
             if t.name == "Auto Remember Key" then
                 t.ref.SetState(false)
@@ -7118,7 +6425,7 @@ do
             return pair
         end
         for _, child in ipairs(children) do
-            if child.Name == "SectionHeader" or child.Name == "ESPDropdown" or name == "Lua" or name == "Config" or name == "Favorites" or child.Size.Y.Offset > 80 then
+            if child.Name == "SectionHeader" or child.Name == "ESPDropdown" or name == "Executor" or name == "Config" or name == "Favorites" or child.Size.Y.Offset > 80 then
                 pending = nil
                 serial += 1
                 child.LayoutOrder = serial
@@ -7862,7 +7169,6 @@ local fpsAccum, fpsFrames = 0, 0
 RunService.Heartbeat:Connect(function(dt)
     if Unloaded or _G.__BravoHackUnloaded then return end
     if State.UpdateMovement then State.UpdateMovement() end
-    if UI.UpdateFullbright then UI.UpdateFullbright() end
     if UI.AnimateCrosshair then UI.AnimateCrosshair(dt) end
     if UI.UpdateThirdPerson then UI.UpdateThirdPerson(false) end
 
@@ -7919,7 +7225,6 @@ RunService.Heartbeat:Connect(function(dt)
     if now < (timing.Visuals or 0) then return end
     timing.Visuals = now + 1 / (budget and 15 or math.clamp(tonumber(State.Sliders.VisualUpdateHz) or 30, 10, 60))
 
-    if UI.UpdateWorldESP then UI.UpdateWorldESP(Camera,now,budget) end
     if UI.UpdateESPPreview then UI.UpdateESPPreview() end
     if ShouldTrack() then
         local camPos = Camera.CFrame.Position
