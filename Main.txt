@@ -1782,7 +1782,10 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
                 conn:Disconnect()
             end)
         end)
-        FeatureKeybindRefs[keyName] = { Button = keyBtn, Get = function() return currentKey end }
+        FeatureKeybindRefs[keyName] = { Button = keyBtn, Get = function() return currentKey end, Sync = function()
+            currentKey=CONFIG.Keybinds[keyName]
+            keyBtn.Text=currentKey and currentKey.Name or "Not set"
+        end }
     end
 
     local hitButton = Instance.new("TextButton")
@@ -4441,7 +4444,7 @@ do
                         seen[obj]=true
                         if obj:IsA("Folder") then walk(obj,depth+1)
                         elseif obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool") then
-                            if not Players:GetPlayerFromCharacter(obj) then callback(obj) end
+                            if not obj:IsA("Model") or not Players:GetPlayerFromCharacter(obj) then callback(obj) end
                         end
                     end
                 end
@@ -4502,7 +4505,8 @@ do
                 if list.Visible then close();return end
                 if open then open() end
                 for _,child in ipairs(list:GetChildren()) do if child:IsA("GuiObject") then child:Destroy() end end
-                local values=provider()
+                local ok,values=pcall(provider)
+                if not ok or type(values)~="table" then return end
                 if dynamic and not table.find(values,O[key]) then table.insert(values,2,O[key]) end
                 for i,value in ipairs(values) do
                     local choice=Instance.new("TextButton")
@@ -4549,6 +4553,8 @@ do
         local previewText=Instance.new("TextLabel")
         previewText.Size=UDim2.new(1,0,0,38);previewText.Position=UDim2.fromOffset(0,3);previewText.BackgroundTransparency=1;previewText.TextColor3=CONFIG.Colors.Text;previewText.Font=Enum.Font.GothamBold;previewText.TextSize=14;previewText.Parent=preview
         local previewHP=Instance.new("Frame");previewHP.Position=UDim2.new(0.5,-46,0,42);previewHP.Size=UDim2.fromOffset(4,86);previewHP.BackgroundColor3=CONFIG.Colors.HealthGood;previewHP.BorderSizePixel=0;previewHP.Parent=preview
+        local previewCorners={}
+        for i=1,8 do local line=Instance.new("Frame");line.BorderSizePixel=0;line.BackgroundColor3=CONFIG.Colors.BoxESP;line.Visible=false;line.Parent=previewBox;previewCorners[i]=line end
         local previewBones={}
         for _,p in ipairs({{39,15,39,43},{39,43,39,70},{39,43,16,65},{39,43,62,65},{39,70,23,106},{39,70,55,106}}) do
             local bone=Instance.new("Frame");bone.AnchorPoint=Vector2.new(0.5,0.5);bone.BorderSizePixel=0;bone.BackgroundColor3=CONFIG.Colors.Skeleton;bone.Parent=previewBox
@@ -4558,9 +4564,16 @@ do
         function UI.UpdateESPPreview()
             if State.CurrentTab~="Visuals" or not State.MenuOpen then return end
             previewText.Text=O.NameStyle=="Username" and "@Player" or O.NameStyle=="Display name" and "Player" or "Player (@Player)"
+            if F.ESPTeamName then previewText.Text=previewText.Text.." / Team" end
             if F.ESPToolName then previewText.Text=previewText.Text.." / Tool" end
             previewText.TextSize=S.ESPTextSize;previewText.BackgroundColor3=CONFIG.Colors.Background;previewText.BackgroundTransparency=F.ESPLabelBackground and 0.35 or 1
-            stroke.Enabled=F.BoxESP;stroke.Thickness=S.ESPBoxThickness;stroke.Color=CONFIG.Colors.BoxESP
+            stroke.Enabled=(F.BoxESP and O.BoxStyle~="Corners") or (F.Chams and O.ChamsStyle=="Outline only");stroke.Thickness=S.ESPBoxThickness;stroke.Color=CONFIG.Colors.BoxESP
+            local t=S.ESPBoxThickness
+            local n=0
+            for _,x in ipairs({0,78-t}) do for _,y in ipairs({0,116-t}) do
+                n+=1;local line=previewCorners[n];line.Position=UDim2.fromOffset(x==0 and 0 or 60,y);line.Size=UDim2.fromOffset(18,t);line.BackgroundColor3=CONFIG.Colors.BoxESP;line.Visible=F.BoxESP and O.BoxStyle=="Corners"
+                n+=1;line=previewCorners[n];line.Position=UDim2.fromOffset(x,y==0 and 0 or 98);line.Size=UDim2.fromOffset(t,18);line.BackgroundColor3=CONFIG.Colors.BoxESP;line.Visible=F.BoxESP and O.BoxStyle=="Corners"
+            end end
             previewBox.BackgroundTransparency=F.Chams and O.ChamsStyle~="Outline only" and 1-S.ESPChamsOpacity/100 or F.BoxESP and O.BoxStyle=="Filled" and 0.85 or 1
             previewHP.Visible=F.Healthbar
             for _,bone in ipairs(previewBones) do bone.Visible=F.SkeletonESP;bone.BackgroundColor3=CONFIG.Colors.Skeleton;bone.Size=UDim2.fromOffset(bone.Size.X.Offset,S.SkeletonThickness) end
@@ -6139,7 +6152,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -6185,13 +6198,15 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
             cfg.Keybinds[k] = false
         elseif type(v) == "string" then
-            cfg.Keybinds[k] = Enum.KeyCode[v] or Enum.UserInputType[v]
+            local ok,binding=pcall(function() return Enum.KeyCode[v] end)
+            if not ok or not binding then ok,binding=pcall(function() return Enum.UserInputType[v] end) end
+            if ok and typeof(binding)=="EnumItem" then cfg.Keybinds[k]=binding end
         end
     end
 
@@ -6279,7 +6294,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -6302,6 +6317,7 @@ local function ApplyConfig(cfg)
         end
     end
     if RebindMenuToggle then pcall(RebindMenuToggle) end
+    for _,entry in pairs(FeatureKeybindRefs) do if entry.Sync then entry.Sync() end end
     for k, v in pairs(cfg.Sliders or {}) do
         State.Sliders[k] = v
     end
@@ -6705,6 +6721,7 @@ do
     CreateActionButton(page, "Reset all settings", 20, function()
         for _, t in ipairs(ToggleRefs) do t.ref.SetState(t.default) end
         for _, sref in ipairs(SliderRefs) do sref.ref.Set(sref.default) end
+        if UI.ResetESPOptions then UI.ResetESPOptions() end
         if Camera then Camera.FieldOfView = Originals.FieldOfView end
         Workspace.Gravity = Originals.Gravity
         Lighting.FogEnd = Originals.FogEnd
