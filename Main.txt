@@ -4589,7 +4589,7 @@ do
             previewText.Text=O.NameStyle=="Username" and "@Player" or O.NameStyle=="Display name" and "Player" or "Player (@Player)"
             if F.ESPTeamName then previewText.Text=previewText.Text.." / Team" end
             if F.ESPToolName then previewText.Text=previewText.Text.." / Tool" end
-            previewText.TextSize=S.ESPTextSize;previewText.BackgroundColor3=CONFIG.Colors.Background;previewText.BackgroundTransparency=F.ESPLabelBackground and 0.35 or 1
+            previewText.TextSize=S.ESPTextSize;previewText.TextColor3=palette[O.PlayerColor] or palette.Mint;previewText.BackgroundColor3=CONFIG.Colors.Background;previewText.BackgroundTransparency=F.ESPLabelBackground and 0.35 or 1
             stroke.Enabled=(F.BoxESP and O.BoxStyle~="Corners") or (F.Chams and O.ChamsStyle=="Outline only");stroke.Thickness=S.ESPBoxThickness;stroke.Color=CONFIG.Colors.BoxESP
             local t=S.ESPBoxThickness
             local n=0
@@ -4634,13 +4634,14 @@ do
         local overlay=UI.Overlay
         local colors=CONFIG.Colors
         local playerColor=palette.Mint
+        local featureMap={Sleepers="ESPSleepers",Names="ESPNames",Distance="ESPDistanceLabels",Health="ESPHealthLabels",Boxes="BoxESP",EquippedTool="ESPToolName",TeamName="ESPTeamName",LabelBackground="ESPLabelBackground",WorldNames="ESPWorldNames",WorldDistance="ESPWorldDistance",SkeletonVisibility="SkeletonVisibilityCheck"}
+        local sliderMap={PlayerTextSize="ESPTextSize",BoxThickness="ESPBoxThickness",ChamsOpacity="ESPChamsOpacity",MaxObjects="ESPMaxObjects",ObjectDistance="ESPWorldDistance"}
         local options=setmetatable({}, {__index=function(_,key)
-            local featureMap={Sleepers="ESPSleepers",Names="ESPNames",Distance="ESPDistanceLabels",Health="ESPHealthLabels",Boxes="BoxESP",EquippedTool="ESPToolName",TeamName="ESPTeamName",LabelBackground="ESPLabelBackground",WorldNames="ESPWorldNames",WorldDistance="ESPWorldDistance",SkeletonVisibility="SkeletonVisibilityCheck"}
-            local sliderMap={PlayerTextSize="ESPTextSize",BoxThickness="ESPBoxThickness",ChamsOpacity="ESPChamsOpacity",MaxObjects="ESPMaxObjects",ObjectDistance="ESPWorldDistance"}
             if key=="LowPerformance" then return F.LowPerformanceMode or F.FPSBooster or State.AutoFPSBudget end
             if key=="ChamsMode" then return O.ChamsStyle end
             if key=="PlayerNameStyle" then return O.NameStyle end
             if O[key]~=nil then return O[key] end
+            if featureMap[key] then return F[featureMap[key]] end
             if S[sliderMap[key] or key]~=nil then return S[sliderMap[key] or key] end
             return F[featureMap[key] or key]
         end})
@@ -4776,7 +4777,6 @@ do
         local result=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
         return not result or result.Instance==part or result.Instance:IsDescendantOf(char)
     end
-    local nextScan,nextDraw=0,0
     local function collect(cam)
         local candidates,seen={},{}
         local function add(obj,person,name,color,limit,plr)
@@ -4795,6 +4795,8 @@ do
                     if objectAllowed(group,kind,folderName) then
                         local limit=math.min(S["ESP"..group.id.."Distance"],group.person and S.ESPDistance or S.ESPWorldDistance)
                         add(obj,group.person==true,group.label.." / "..kind,palette[O[group.id.."Color"]] or palette.White,limit,nil)
+                        local added=candidates[#candidates]
+                        if added and added.obj==obj and not added.group then added.group=group;added.kind=kind;added.folderName=folderName end
                     end
                 end)
             end
@@ -4820,7 +4822,11 @@ do
             else
                 local dist=(e.root.Position-cam.CFrame.Position).Magnitude
                 local inRange=dist<=c.limit
-                local color=c.color
+                if c.group then
+                    local limit=math.min(S["ESP"..c.group.id.."Distance"],c.group.person and S.ESPDistance or S.ESPWorldDistance)
+                    inRange=F["ESP"..c.group.id] and dist<=limit and objectAllowed(c.group,objectType(obj),c.folderName)
+                end
+                local color=c.group and (palette[O[c.group.id.."Color"]] or palette.White) or c.color
                 local hum=c.person and obj:FindFirstChildOfClass("Humanoid")
                 if c.plr and hum and hum.Health<=0 then inRange=false end
                 if c.person and inRange and (options.SkeletonVisibility ) and os.clock()>=(e.nextVisibility or 0) then
@@ -8010,7 +8016,10 @@ RunService.Heartbeat:Connect(function(dt)
                     objs.Highlight.OutlineColor = highlightOutline
                     objs.Highlight.DepthMode = State.Features.Chams and opt.ChamsStyle~="Visible only" and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
                     objs.Highlight.FillTransparency=opt.ChamsStyle=="Outline only" and 1 or 1-State.Sliders.ESPChamsOpacity/100
-                    if teamColor and not protected then objs.Highlight.FillColor=teamColor;objs.Highlight.OutlineColor=teamColor end
+                    if not protected then
+                        local chosen=teamColor or State.GetChamsTeamColor(plr) or (UI.ESPPlayerColor and UI.ESPPlayerColor())
+                        if chosen then objs.Highlight.FillColor=chosen;objs.Highlight.OutlineColor=chosen end
+                    end
                     objs.Highlight.Enabled=withinRange and (State.Features.ESP or State.Features.Chams)
                 end
 
@@ -8020,7 +8029,7 @@ RunService.Heartbeat:Connect(function(dt)
                         if State.Features.ESPTeamName and plr.Team then name=name.." / "..plr.Team.Name end
                         if State.Features.ESPToolName then local tool=char:FindFirstChildOfClass("Tool");if tool then name=name.." / "..tool.Name end end
                         objs.NameLabel.Text=name
-                        objs.NameLabel.TextSize=State.Sliders.ESPTextSize
+                        objs.NameLabel.TextSize=math.clamp(State.Sliders.ESPTextSize-dist/220,9,State.Sliders.ESPTextSize)
                         objs.NameLabel.TextColor3=boxColor
                         objs.NameLabel.Visible=State.Features.ESPNames or State.Features.ESPToolName or State.Features.ESPTeamName
                         objs.DistLabel.Visible=State.Features.ESPDistanceLabels
@@ -8170,7 +8179,7 @@ RunService.Heartbeat:Connect(function(dt)
                         local length = math.sqrt(dx * dx + dy * dy)
                         local angle = math.deg(math.atan2(dy, dx))
                         objs.Tracer.Visible = true
-                        objs.Tracer.BackgroundColor3 = protected and CONFIG.Colors.ProtectedESP or teamColor or CONFIG.Colors.Tracer
+                        objs.Tracer.BackgroundColor3 = protected and CONFIG.Colors.ProtectedESP or teamColor or (UI.ESPPlayerColor and UI.ESPPlayerColor()) or CONFIG.Colors.Tracer
                         objs.Tracer.Size = UDim2.fromOffset(length, 2)
                         objs.Tracer.Position = UDim2.fromOffset((originX + screenPos.X) / 2, (originY + screenPos.Y) / 2)
                         objs.Tracer.Rotation = angle
