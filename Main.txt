@@ -98,6 +98,8 @@ local State = {
         ChamsTeamColor = false,
         ESPTeamColors = false, ESPToolName = false, ESPTeamName = false, ESPLabelBackground = false,
         ESPLoot = false, ESPVehicles = false, ESPNPC = false, ESPCustom = false, AutoFPSOptimization = false,
+        ESPSleepers=false, ESPCrops=false, ESPOres=false, ESPAirdrops=false,
+        ESPNames=true, ESPDistanceLabels=true, ESPHealthLabels=true, ESPWorldNames=true, ESPWorldDistance=true,
         AimAssist = false,
         Aimbot = false,
         AimbotAlwaysOn = true,
@@ -223,6 +225,7 @@ local State = {
         SkeletonHeadTargetSize = 15,
         ESPBoxThickness = 1.5, ESPTextSize = 14, ESPChamsOpacity = 45,
         ESPLootDistance = 600, ESPVehiclesDistance = 1000, ESPNPCDistance = 1000, ESPCustomDistance = 600,
+        ESPSleepersDistance=1000, ESPCropsDistance=600, ESPOresDistance=600, ESPAirdropsDistance=600, ESPWorldDistance=600, ESPMaxObjects=150,
         VisualUpdateHz = 30,
         VisibilityUpdateHz = 8,
         UtilityUpdateHz = 4,
@@ -232,7 +235,7 @@ local State = {
     },
     Connections = {},
     ESPObjects = {},
-    ESPOptions = {PlayerFilter="All players", Visibility="All", NameStyle="Both", BoxStyle="Outline", TracerOrigin="Bottom", ChamsStyle="Filled", LootType="All", VehiclesType="All", NPCType="All", CustomType="All", LootColor="Gold", VehiclesColor="Blue", NPCColor="Purple", CustomColor="Mint", CustomPath=""},
+    ESPOptions = {PlayerFilter="All players", Visibility="All", NameStyle="Display name", BoxStyle="Outline", TracerOrigin="Bottom", ChamsStyle="Through walls", LootType="All", VehiclesType="All", NPCType="All", CustomType="All", LootColor="Gold", VehiclesColor="Blue", NPCColor="Purple", CustomColor="Mint", CustomPath="", PlayerColor="Mint", SleepersType="All", CropsType="All", OresType="All", AirdropsType="All", SleepersColor="Purple", CropsColor="Green", OresColor="Gold", AirdropsColor="Red"},
     Favorites = {},
     SelectedPlayer = nil,
     AimTargetPart = "Head",
@@ -4416,12 +4419,17 @@ do
     do
         local F,S,O=State.Features,State.Sliders,State.ESPOptions
         local defaults=table.clone(O)
-        local palette={Mint=Color3.fromRGB(105,220,195),Gold=Color3.fromRGB(255,195,95),Blue=Color3.fromRGB(105,185,255),Purple=Color3.fromRGB(185,135,255),White=Color3.fromRGB(245,245,245),Red=Color3.fromRGB(240,110,120),Green=Color3.fromRGB(115,220,135)}
+        local palette={Mint=Color3.fromRGB(111,224,208),Gold=Color3.fromRGB(255,201,101),Yellow=Color3.fromRGB(255,201,101),Blue=Color3.fromRGB(102,194,255),Purple=CONFIG.Colors.AccentHover,White=CONFIG.Colors.Text,Red=Color3.fromRGB(245,124,145),Green=Color3.fromRGB(113,225,137)}
+        UI.ESPPlayerColor=function() return palette[O.PlayerColor] or palette.Mint end
         local validators,updates,featureRefs,sliderRefs={},{},{},{}
         local worldEntries={}
         local groups={
-            {id="Loot",label="Loot",folders={"DroppedItems","Loot","Lootbags","Drops","Items"}},
-            {id="Vehicles",label="Vehicles",folders={"Vehicles","Boats","Minicopters","Cars"}},
+            {id="Sleepers",label="Sleeper",folders={"Sleepers"},person=true},
+            {id="Loot",label="Lootbag",folders={"DroppedItems"}},
+            {id="Crops",label="Crop",folders={"WildCrops"}},
+            {id="Vehicles",label="Vehicle",folders={"Vehicles","Boats","Minicopters"}},
+            {id="Ores",label="Ore",folders={"Rocks"}},
+            {id="Airdrops",label="Airdrop",folders={"Airdrops"}},
             {id="NPC",label="NPC",folders={"NPCs","NPC","Enemies","Mobs"}},
             {id="Custom",label="Custom objects",folders={}},
         }
@@ -4437,43 +4445,54 @@ do
         end
         local function visit(group,callback)
             local seen={}
-            local function walk(folder,depth)
+            local function walk(folder,depth,folderName)
                 if not folder or depth>3 then return end
                 for _,obj in ipairs(folder:GetChildren()) do
                     if not seen[obj] then
                         seen[obj]=true
-                        if obj:IsA("Folder") then walk(obj,depth+1)
+                        if obj:IsA("Folder") then walk(obj,depth+1,folderName)
                         elseif obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Tool") then
-                            if not obj:IsA("Model") or not Players:GetPlayerFromCharacter(obj) then callback(obj) end
+                            if not obj:IsA("Model") or not Players:GetPlayerFromCharacter(obj) then callback(obj,folderName) end
                         end
                     end
                 end
             end
-            if group.id=="Custom" then walk(folderPath(O.CustomPath),0)
+            if group.id=="Custom" then walk(folderPath(O.CustomPath),0,"Custom")
             else
                 for _,name in ipairs(group.folders) do
                     local folder=Workspace:FindFirstChild(name)
                     if not folder then
                         for _,child in ipairs(Workspace:GetChildren()) do if child.Name:lower()==name:lower() then folder=child;break end end
                     end
-                    walk(folder,0)
+                    walk(folder,0,name)
                 end
             end
         end
         local function objectType(obj)
-            for _,key in ipairs({"ItemType","VehicleType","NPCType","Type","ItemName"}) do
+            for _,key in ipairs({"ItemType","OreType","CropType","VehicleType","NPCType","Type","ItemName"}) do
                 local value=obj:GetAttribute(key)
                 if type(value)=="string" and #value>0 and #value<=140 and not value:find("%c") then return value end
             end
             return obj.Name
         end
+        local function objectAllowed(group,kind,folderName)
+            local filter=O[group.id.."Type"]
+            return filter=="All" or filter=="Folder: "..folderName or filter=="Type: "..kind or filter==kind
+        end
         local function choices(group)
             local out,seen={"All"},{All=true}
+            if #group.folders>1 then
+                for _,folder in ipairs(group.folders) do table.insert(out,"Folder: "..folder) end
+            end
+            local types={}
             visit(group,function(obj)
-                local name=objectType(obj)
-                if not seen[name] and #name<=140 and not name:find("%c") and #out<200 then seen[name]=true;table.insert(out,name) end
+                local name="Type: "..objectType(obj)
+                if #name<=160 and not name:find("%c") and not seen[name] and #types<240 then
+                    seen[name]=true;table.insert(types,name)
+                end
             end)
-            table.sort(out,function(a,b) if a=="All" then return b~="All" elseif b=="All" then return false end return a:lower()<b:lower() end)
+            table.sort(types,function(a,b) return a:lower()<b:lower() end)
+            for _,name in ipairs(types) do table.insert(out,name) end
             return out
         end
         local order=30
@@ -4500,7 +4519,7 @@ do
             local function sync() btn.Text=O[key]..(list.Visible and "  -" or "  +") end
             local function close() list.Visible=false;row.Size=UDim2.new(1,0,0,46);if open==close then open=nil end;sync() end
             updates[key]=sync
-            validators[key]=function(v) return type(v)=="string" and #v>0 and #v<=140 and not v:find("%c") and (dynamic or table.find(provider(),v)~=nil) end
+            validators[key]=function(v) return type(v)=="string" and #v>0 and #v<=160 and not v:find("%c") and (dynamic or table.find(provider(),v)~=nil) end
             btn.Activated:Connect(function()
                 if list.Visible then close();return end
                 if open then open() end
@@ -4532,7 +4551,11 @@ do
         heading("Player ESP filters / appearance")
         dropdown("PlayerFilter","Player filter",function() return {"All players","Enemies / others","Teammates"} end)
         dropdown("Visibility","Visibility filter",function() return {"All","Visible only","Hidden only"} end)
-        dropdown("NameStyle","Name style",function() return {"Both","Display name","Username"} end)
+        dropdown("NameStyle","Name display",function() return {"Display name","Username","Both"} end)
+        dropdown("PlayerColor","Player ESP color",function() return {"Mint","Purple","White","Red","Blue","Yellow"} end)
+        toggle("ESPNames","Names")
+        toggle("ESPDistanceLabels","Distance labels")
+        toggle("ESPHealthLabels","Health labels")
         dropdown("BoxStyle","Box style",function() return {"Outline","Corners","Filled"} end)
         slider("ESPBoxThickness","Box thickness",1,5,1)
         toggle("ESPTeamColors","Player team colors")
@@ -4541,7 +4564,7 @@ do
         toggle("ESPLabelBackground","Label background")
         slider("ESPTextSize","ESP text size",10,22)
         dropdown("TracerOrigin","Tracer origin",function() return {"Bottom","Center","Top"} end)
-        dropdown("ChamsStyle","Chams style",function() return {"Filled","Visible only","Outline only"} end)
+        dropdown("ChamsStyle","Chams style",function() return {"Through walls","Visible only","Outline only"} end)
         slider("ESPChamsOpacity","Chams opacity (%)",0,100)
         heading("ESP preview / presets")
         order+=1
@@ -4589,8 +4612,12 @@ do
         end
         for _,name in ipairs({"Minimal","Competitive","Detailed"}) do order+=1;CreateActionButton(page,name.." ESP preset",order,function() preset(name) end) end
         heading("World ESP")
+        toggle("ESPWorldNames","World object names")
+        toggle("ESPWorldDistance","World object distance")
+        slider("ESPWorldDistance","World ESP distance",50,5000)
+        slider("ESPMaxObjects","Maximum world objects",25,250)
         for _,group in ipairs(groups) do
-            toggle("ESP"..group.id,group.label.." ESP")
+            toggle("ESP"..group.id,group.id=="Vehicles" and "Vehicle / Boat / Minicopter ESP" or group.label.." ESP")
             if group.id=="Custom" then
                 order+=1
                 local input=Instance.new("TextBox")
@@ -4604,58 +4631,374 @@ do
             dropdown(group.id.."Color",group.label.." color",function() return {"Mint","Gold","Blue","Purple","White","Red","Green"} end)
             slider("ESP"..group.id.."Distance",group.label.." distance",50,5000)
         end
-        local lastScan=0
-        local function clearWorld()
-            for obj,entry in pairs(worldEntries) do entry.label:Destroy();worldEntries[obj]=nil end
+        local overlay=UI.Overlay
+        local colors=CONFIG.Colors
+        local playerColor=palette.Mint
+        local options=setmetatable({}, {__index=function(_,key)
+            local featureMap={Sleepers="ESPSleepers",Names="ESPNames",Distance="ESPDistanceLabels",Health="ESPHealthLabels",Boxes="BoxESP",EquippedTool="ESPToolName",TeamName="ESPTeamName",LabelBackground="ESPLabelBackground",WorldNames="ESPWorldNames",WorldDistance="ESPWorldDistance",SkeletonVisibility="SkeletonVisibilityCheck"}
+            local sliderMap={PlayerTextSize="ESPTextSize",BoxThickness="ESPBoxThickness",ChamsOpacity="ESPChamsOpacity",MaxObjects="ESPMaxObjects",ObjectDistance="ESPWorldDistance"}
+            if key=="LowPerformance" then return F.LowPerformanceMode or F.FPSBooster or State.AutoFPSBudget end
+            if key=="ChamsMode" then return O.ChamsStyle end
+            if key=="PlayerNameStyle" then return O.NameStyle end
+            if O[key]~=nil then return O[key] end
+            if S[sliderMap[key] or key]~=nil then return S[sliderMap[key] or key] end
+            return F[featureMap[key] or key]
+        end})
+        local function frame(parent,name,z)
+            local o=Instance.new("Frame");o.Name=name;o.AnchorPoint=Vector2.new(0.5,0.5);o.BackgroundTransparency=1;o.BorderSizePixel=0;o.Visible=false;o.ZIndex=z or 1;o.Parent=parent;return o
         end
-        UI.ClearWorldESP=clearWorld
+        local function label(parent,text,size)
+            local o=Instance.new("TextLabel");o.BackgroundTransparency=1;o.Font=Enum.Font.GothamMedium;o.TextSize=size or 13;o.TextColor3=colors.Text;o.Text=text;o.Parent=parent;return o
+        end
+    local function rootPart(obj)
+        if not obj or not obj.Parent then return nil end
+        if obj:IsA("BasePart") then return obj end
+        if obj:IsA("Model") then
+            local p=obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChild("Head",true)
+            if p and p:IsA("BasePart") then return p end
+            return obj:FindFirstChildWhichIsA("BasePart",true)
+        end
+    end
+    local R15={
+        {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
+        {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+        {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
+        {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+        {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
+    }
+    local R6={{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"}}
+    local function bonePairs(model)
+        local pairsFound={}
+        if not model:IsA("Model") then return pairsFound end
+        local function add(a,b)
+            if a and b and a:IsA("BasePart") and b:IsA("BasePart") and a~=b then
+                table.insert(pairsFound,{a,b})
+            end
+        end
+        local rig=model:FindFirstChild("UpperTorso",true) and R15 or R6
+        for _,pair in ipairs(rig) do add(model:FindFirstChild(pair[1],true),model:FindFirstChild(pair[2],true)) end
+        if #pairsFound==0 then
+            for _,joint in ipairs(model:GetDescendants()) do
+                if joint:IsA("Motor6D") and joint.Part0 and joint.Part1 and joint.Part0:IsDescendantOf(model) and joint.Part1:IsDescendantOf(model) then
+                    add(joint.Part0,joint.Part1)
+                    if #pairsFound>=24 then break end
+                end
+            end
+        end
+        return pairsFound
+    end
+    local tracked=worldEntries
+    local function destroyEntry(entry)
+        for _,object in ipairs(entry.objects) do object:Destroy() end
+    end
+    local function clearESP()
+        for obj,entry in pairs(tracked) do destroyEntry(entry);tracked[obj]=nil end
+    end
+    local function entryFor(candidate)
+        local obj=candidate.obj
+        local e=tracked[obj]
+        if e and e.root==candidate.root and e.person==candidate.person then e.c=candidate;return e end
+        if e then destroyEntry(e) end
+        e={c=candidate,root=candidate.root,person=candidate.person,objects={},segments={}}
+        tracked[obj]=e
+        local function own(x) table.insert(e.objects,x);return x end
+        e.text=own(label(overlay,"",12))
+        e.text.AnchorPoint=Vector2.new(0.5,1)
+        e.text.Size=UDim2.fromOffset(220,32)
+        e.text.TextXAlignment=Enum.TextXAlignment.Center
+        e.text.TextStrokeTransparency=0.25
+        e.text.Visible=false
+        e.text.ZIndex=10
+        if candidate.person then
+            e.box=own(frame(overlay,"Box",4))
+            e.boxStroke=NewStroke(e.box,candidate.color,1,0.05)
+            e.corners={}
+            for i=1,8 do
+                local corner=frame(overlay,"BoxCorner",5)
+                corner.BackgroundTransparency=0
+                table.insert(e.objects,corner);table.insert(e.corners,corner)
+            end
+            e.healthTrack=own(frame(overlay,"Healthbar",5))
+            e.healthTrack.BackgroundColor3=Color3.fromRGB(12,12,16)
+            e.healthTrack.BackgroundTransparency=0.15
+            e.healthFill=Instance.new("Frame")
+            e.healthFill.AnchorPoint=Vector2.new(0,1);e.healthFill.Position=UDim2.fromScale(0,1)
+            e.healthFill.BorderSizePixel=0;e.healthFill.Parent=e.healthTrack
+            e.tracer=own(frame(overlay,"Tracer",3))
+            e.tracer.BackgroundTransparency=0.15
+            e.highlight=own(Instance.new("Highlight"))
+            e.highlight.Adornee=obj
+            e.highlight.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
+            e.highlight.FillColor=candidate.color
+            e.highlight.OutlineColor=colors.Text
+            e.highlight.OutlineTransparency=0.2
+            e.highlight.Enabled=false
+            e.highlight.Parent=overlay
+            e.head=own(frame(overlay,"SkeletonHead",8))
+            e.head.BackgroundTransparency=0
+            NewCorner(99,e.head)
+        end
+        return e
+    end
+    local function addSkeleton(e)
+        if e.built or os.clock()<(e.nextBoneBuild or 0) then return end
+        e.nextBoneBuild=os.clock()+1
+        local bones=bonePairs(e.c.obj)
+        if #bones==0 then return end
+        e.built=true
+        e.joints={}
+        local known={}
+        for _,pair in ipairs(bones) do
+            local line=frame(overlay,"SkeletonBone",7)
+            local glow=frame(overlay,"SkeletonGlow",6)
+            line.BackgroundTransparency=0
+            glow.BackgroundTransparency=0.55
+            table.insert(e.objects,line);table.insert(e.objects,glow)
+            table.insert(e.segments,{a=pair[1],b=pair[2],line=line,glow=glow})
+            for _,part in ipairs(pair) do
+                if not known[part] and part.Name~="Head" then
+                    known[part]=true
+                    local joint=frame(overlay,"SkeletonJoint",8)
+                    joint.BackgroundTransparency=0
+                    NewCorner(99,joint)
+                    table.insert(e.objects,joint)
+                    table.insert(e.joints,{part=part,frame=joint})
+                end
+            end
+        end
+    end
+    local function visibleTo(cam,part,char)
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        local exclude={cam}
+        if LocalPlayer.Character then table.insert(exclude,LocalPlayer.Character) end
+        params.FilterDescendantsInstances=exclude
+        local result=Workspace:Raycast(cam.CFrame.Position,part.Position-cam.CFrame.Position,params)
+        return not result or result.Instance==part or result.Instance:IsDescendantOf(char)
+    end
+    local nextScan,nextDraw=0,0
+    local function collect(cam)
+        local candidates,seen={},{}
+        local function add(obj,person,name,color,limit,plr)
+            if not obj or seen[obj] or obj==LocalPlayer.Character then return end
+            local root=rootPart(obj)
+            if not root then return end
+            local dist=(root.Position-cam.CFrame.Position).Magnitude
+            if dist>limit then return end
+            seen[obj]=true
+            table.insert(candidates,{obj=obj,root=root,person=person,name=name,color=color,dist=dist,plr=plr,limit=limit})
+        end
+        for _,group in ipairs(groups) do
+            if F["ESP"..group.id] then
+                visit(group,function(obj,folderName)
+                    local kind=objectType(obj)
+                    if objectAllowed(group,kind,folderName) then
+                        local limit=math.min(S["ESP"..group.id.."Distance"],group.person and S.ESPDistance or S.ESPWorldDistance)
+                        add(obj,group.person==true,group.label.." / "..kind,palette[O[group.id.."Color"]] or palette.White,limit,nil)
+                    end
+                end)
+            end
+        end
+        table.sort(candidates,function(a,b)
+            if a.person~=b.person then return a.person end
+            return a.dist<b.dist
+        end)
+        local keep={}
+        local limit=math.min(#candidates,options.LowPerformance and math.min(options.MaxObjects,60) or options.MaxObjects)
+        for i=1,limit do
+            local c=candidates[i]
+            keep[c.obj]=true
+            entryFor(c)
+        end
+        for obj,e in pairs(tracked) do if not keep[obj] then destroyEntry(e);tracked[obj]=nil end end
+    end
+    local function drawESP(cam)
+        for obj,e in pairs(tracked) do
+            local c=e.c
+            if not obj.Parent or not e.root.Parent then
+                destroyEntry(e);tracked[obj]=nil
+            else
+                local dist=(e.root.Position-cam.CFrame.Position).Magnitude
+                local inRange=dist<=c.limit
+                local color=c.color
+                local hum=c.person and obj:FindFirstChildOfClass("Humanoid")
+                if c.plr and hum and hum.Health<=0 then inRange=false end
+                if c.person and inRange and (options.SkeletonVisibility ) and os.clock()>=(e.nextVisibility or 0) then
+                    e.nextVisibility=os.clock()+0.2
+                    e.visible=visibleTo(cam,e.root,obj)
+                end
+                local head=c.person and obj:FindFirstChild("Head",true)
+                local point=(head and head:IsA("BasePart")) and head.Position+Vector3.new(0,0.8,0) or e.root.Position+Vector3.new(0,1,0)
+                local pos,on=cam:WorldToViewportPoint(point)
+                local show=inRange and on and pos.Z>0
+                local showLabel=not c.person or (c.plr and options.PlayerESP) or (not c.plr and options.Sleepers)
+                e.text.Visible=false
+                if show and showLabel then
+                    local parts={}
+                    if (c.person and options.Names) or (not c.person and options.WorldNames) then
+                        local name=c.name
+                        if c.plr then
+                            if options.PlayerNameStyle=="Username" then name=c.plr.Name
+                            elseif options.PlayerNameStyle=="Both" then name=c.plr.DisplayName.." (@"..c.plr.Name..")" end
+                        end
+                        table.insert(parts,name)
+                    end
+                    if (c.person and options.Distance) or (not c.person and options.WorldDistance) then table.insert(parts,string.format("%.0f studs",dist)) end
+                    if c.person and options.Health and hum then table.insert(parts,string.format("%.0f HP",hum.Health)) end
+                    if c.plr and options.TeamName and c.plr.Team then table.insert(parts,c.plr.Team.Name) end
+                    if c.person and options.EquippedTool then
+                        local tool=obj:FindFirstChildOfClass("Tool")
+                        if tool then table.insert(parts,tool.Name) end
+                    end
+                    e.text.Text=table.concat(parts,"  |  ")
+                    e.text.TextColor3=color
+                    e.text.Position=UDim2.fromOffset(pos.X,pos.Y)
+                    local fontSize=c.person and options.PlayerTextSize or 13
+                    e.text.TextSize=math.clamp(fontSize-dist/220,9,fontSize)
+                    e.text.Size=UDim2.fromOffset(300,math.max(22,e.text.TextSize+8))
+                    e.text.TextTruncate=Enum.TextTruncate.AtEnd
+                    e.text.BackgroundColor3=colors.Background
+                    e.text.BackgroundTransparency=c.person and options.LabelBackground and 0.35 or 1
+                    e.text.Visible=#parts>0
+                end
+                if c.person then
+                    e.highlight.Enabled=inRange and options.Chams
+                    e.highlight.FillColor=color
+                    e.highlight.DepthMode=options.ChamsMode=="Visible only" and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+                    e.highlight.FillTransparency=options.ChamsMode=="Outline only" and 1 or 1-options.ChamsOpacity/100
+                    e.box.Visible=false
+                    e.healthTrack.Visible=false
+                    e.tracer.Visible=false
+                    for _,corner in ipairs(e.corners) do corner.Visible=false end
+                    if inRange and showLabel and options.Tracers then
+                        local p,screen=cam:WorldToViewportPoint(e.root.Position)
+                        if screen and p.Z>0 then
+                            local originY=options.TracerOrigin=="Top" and 0 or options.TracerOrigin=="Center" and cam.ViewportSize.Y/2 or cam.ViewportSize.Y
+                            local originX=cam.ViewportSize.X/2
+                            local dx,dy=p.X-originX,p.Y-originY
+                            local length=math.sqrt(dx*dx+dy*dy)
+                            if length>1 then
+                                e.tracer.Position=UDim2.fromOffset(originX+dx/2,originY+dy/2)
+                                e.tracer.Size=UDim2.fromOffset(1,length)
+                                e.tracer.Rotation=math.deg(math.atan2(-dx,dy))
+                                e.tracer.BackgroundColor3=color;e.tracer.Visible=true
+                            end
+                        end
+                    end
+                    if inRange and (options.Boxes or options.Healthbar) and showLabel and obj:IsA("Model") then
+                        local cf,size=obj:GetBoundingBox()
+                        local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
+                        local valid=true
+                        for _,x in ipairs({-1,1}) do for _,y in ipairs({-1,1}) do for _,z in ipairs({-1,1}) do
+                            local v=cam:WorldToViewportPoint(cf:PointToWorldSpace(Vector3.new(size.X*x,size.Y*y,size.Z*z)/2))
+                            if v.Z<=0 then valid=false end
+                            minX=math.min(minX,v.X);minY=math.min(minY,v.Y);maxX=math.max(maxX,v.X);maxY=math.max(maxY,v.Y)
+                        end end end
+                        if valid and maxX>0 and maxY>0 and minX<cam.ViewportSize.X and minY<cam.ViewportSize.Y then
+                            local w,h=maxX-minX,maxY-minY
+                            local thickness=options.BoxThickness
+                            if options.Boxes and options.BoxStyle=="Corners" then
+                                local length=math.max(1,math.min(w,h)*0.25)
+                                local n=0
+                                for _,x in ipairs({minX,maxX}) do for _,y in ipairs({minY,maxY}) do
+                                    local sx=x==minX and 1 or -1
+                                    local sy=y==minY and 1 or -1
+                                    n+=1;local horizontal=e.corners[n]
+                                    horizontal.Position=UDim2.fromOffset(x+sx*length/2,y)
+                                    horizontal.Size=UDim2.fromOffset(length,thickness)
+                                    horizontal.BackgroundColor3=color;horizontal.Visible=true
+                                    n+=1;local vertical=e.corners[n]
+                                    vertical.Position=UDim2.fromOffset(x,y+sy*length/2)
+                                    vertical.Size=UDim2.fromOffset(thickness,length)
+                                    vertical.BackgroundColor3=color;vertical.Visible=true
+                                end end
+                            elseif options.Boxes then
+                                e.box.Size=UDim2.fromOffset(w,h)
+                                e.box.Position=UDim2.fromOffset((minX+maxX)/2,(minY+maxY)/2)
+                                e.boxStroke.Color=color;e.boxStroke.Thickness=thickness
+                                e.box.BackgroundColor3=color
+                                e.box.BackgroundTransparency=options.BoxStyle=="Filled" and 0.85 or 1
+                                e.box.Visible=true
+                            end
+                            if options.Healthbar and hum and hum.MaxHealth>0 then
+                                local fraction=math.clamp(hum.Health/hum.MaxHealth,0,1)
+                                e.healthTrack.Position=UDim2.fromOffset(minX-5,(minY+maxY)/2)
+                                e.healthTrack.Size=UDim2.fromOffset(4,h)
+                                e.healthFill.Size=UDim2.fromScale(1,fraction)
+                                e.healthFill.BackgroundColor3=Color3.fromRGB(245,100,100):Lerp(Color3.fromRGB(100,225,145),fraction)
+                                e.healthTrack.Visible=true
+                            end
+                        end
+                    end
+                    if options.SkeletonESP and inRange then addSkeleton(e) end
+                    local color=options.SkeletonVisibility and (e.visible and color or Color3.fromRGB(245,124,145)) or color
+                    local scale=math.clamp(35/math.max(35,dist),0.06,1)
+                    e.head.Visible=false
+                    if options.SkeletonESP and inRange and head and head:IsA("BasePart") then
+                        local p,screen=cam:WorldToViewportPoint(head.Position)
+                        if screen and p.Z>0 then
+                            local size=math.max(1,7*scale)
+                            e.head.Size=UDim2.fromOffset(size,size)
+                            e.head.Position=UDim2.fromOffset(p.X,p.Y)
+                            e.head.BackgroundColor3=color
+                            e.head.Visible=true
+                        end
+                    end
+                    for _,joint in ipairs(e.joints or {}) do
+                        joint.frame.Visible=false
+                        if options.SkeletonESP and options.SkeletonJoints and inRange and dist<140 and not options.LowPerformance and joint.part.Parent then
+                            local p,screen=cam:WorldToViewportPoint(joint.part.Position)
+                            if screen and p.Z>0 then
+                                local size=math.max(1,3*scale)
+                                joint.frame.Size=UDim2.fromOffset(size,size)
+                                joint.frame.Position=UDim2.fromOffset(p.X,p.Y)
+                                joint.frame.BackgroundColor3=color
+                                joint.frame.Visible=true
+                            end
+                        end
+                    end
+                    for _,seg in ipairs(e.segments) do
+                        local visible=false
+                        if options.SkeletonESP and inRange and seg.a.Parent and seg.b.Parent then
+                            local a,oa=cam:WorldToViewportPoint(seg.a.Position)
+                            local b,ob=cam:WorldToViewportPoint(seg.b.Position)
+                            local dx,dy=b.X-a.X,b.Y-a.Y
+                            local len=math.sqrt(dx*dx+dy*dy)
+                            visible=oa and ob and a.Z>0 and b.Z>0 and len>=2
+                            if visible then
+                                local mid=UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2)
+                                local rotation=math.deg(math.atan2(-dx,dy))
+                                seg.line.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*scale),math.max(1,len*0.25)),len)
+                                seg.line.Position=mid;seg.line.Rotation=rotation;seg.line.BackgroundColor3=color
+                                seg.glow.Size=UDim2.fromOffset(math.min(math.max(1,options.SkeletonThickness*3*scale),math.max(1,len*0.45)),len)
+                                seg.glow.Position=mid;seg.glow.Rotation=rotation;seg.glow.BackgroundColor3=color
+                            end
+                        end
+                        seg.line.Visible=visible
+                        seg.glow.Visible=visible and options.SkeletonGlow and not options.LowPerformance and dist<140
+                    end
+                end
+            end
+        end
+    end
+
+        local lastScan=0
+        UI.ClearWorldESP=clearESP
         function UI.UpdateWorldESP(cam,now,budget)
-            if not State.KeyAuthorized or not (F.ESPLoot or F.ESPVehicles or F.ESPNPC or F.ESPCustom) then if next(worldEntries) then clearWorld() end;return end
-            if now>=lastScan then
-                lastScan=now+(budget and 1.5 or 0.75)
-                local candidates,seen={},{}
-                for _,group in ipairs(groups) do
-                    if F["ESP"..group.id] then
-                        visit(group,function(obj)
-                            local kind=objectType(obj)
-                            if seen[obj] or (O[group.id.."Type"]~="All" and O[group.id.."Type"]~=kind) then return end
-                            local root=obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart",true)
-                            if not root then return end
-                            local distance=(root.Position-cam.CFrame.Position).Magnitude
-                            if distance>S["ESP"..group.id.."Distance"] then return end
-                            seen[obj]=true;table.insert(candidates,{obj=obj,root=root,group=group,kind=kind,distance=distance})
-                        end)
-                    end
-                end
-                table.sort(candidates,function(a,b) return a.distance<b.distance end)
-                local keep={}
-                for i=1,math.min(#candidates,budget and 40 or 120) do
-                    local c=candidates[i];keep[c.obj]=true
-                    local entry=worldEntries[c.obj]
-                    if not entry then
-                        local l=Instance.new("TextLabel");l.AnchorPoint=Vector2.new(0.5,1);l.Size=UDim2.fromOffset(220,24);l.BackgroundTransparency=1
-                        l.TextStrokeTransparency=0.25;l.Font=Enum.Font.GothamMedium;l.TextSize=12;l.Visible=false;l.Parent=UI.Overlay
-                        entry={label=l};worldEntries[c.obj]=entry
-                    end
-                    entry.c=c
-                end
-                for obj,entry in pairs(worldEntries) do if not keep[obj] then entry.label:Destroy();worldEntries[obj]=nil end end
+            local enabled=false
+            for _,group in ipairs(groups) do if F["ESP"..group.id] then enabled=true;break end end
+            if not State.KeyAuthorized or not enabled then
+                if next(tracked) then clearESP() end
+                lastScan=0;return
             end
-            for obj,entry in pairs(worldEntries) do
-                local c=entry.c;local l=entry.label
-                if not obj.Parent or not c.root.Parent then l:Destroy();worldEntries[obj]=nil
-                else
-                    local distance=(c.root.Position-cam.CFrame.Position).Magnitude
-                    local p,on=cam:WorldToViewportPoint(c.root.Position+Vector3.new(0,1,0))
-                    l.Visible=F["ESP"..c.group.id] and distance<=S["ESP"..c.group.id.."Distance"] and on and p.Z>0 and (O[c.group.id.."Type"]=="All" or O[c.group.id.."Type"]==c.kind)
-                    if l.Visible then
-                        l.Position=UDim2.fromOffset(p.X,p.Y);l.Text=c.kind.." / "..math.floor(distance).." studs";l.TextColor3=palette[O[c.group.id.."Color"]] or palette.White
-                    end
-                end
-            end
+            if now>=lastScan then lastScan=now+(budget and 1 or 0.5);collect(cam) end
+            drawESP(cam)
         end
         function UI.RestoreESPOptions(data)
-            if type(data)=="table" then for k,v in pairs(data) do if validators[k] and validators[k](v) then O[k]=v end end end
+            if type(data)=="table" then
+                if data.ChamsStyle=="Filled" then data=table.clone(data);data.ChamsStyle="Through walls" end
+                for k,v in pairs(data) do if validators[k] and validators[k](v) then O[k]=v end end
+            end
             if open then open() end
             for _,sync in pairs(updates) do sync() end
             for key,ref in pairs(featureRefs) do ref.SetState(F[key]==true,true) end
@@ -6152,7 +6495,7 @@ ConfigStore.Prepare = function(cfg)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}
     for _, k in ipairs(knownKeybinds) do
         local v = cfg.Keybinds and cfg.Keybinds[k]
         if v == nil or v == false then
@@ -6198,7 +6541,7 @@ ConfigStore.Restore = function(data)
         ProtectedPlayers = {},
     }
 
-    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}
+    local knownKeybinds = {"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}
     for _, k in ipairs(knownKeybinds) do
         local v = data.Keybinds and data.Keybinds[k]
         if v == "Unbound" then
@@ -6294,7 +6637,7 @@ local function CaptureConfig()
     for userId, enabled in pairs(State.ProtectedPlayers) do
         cfg.ProtectedPlayers[userId] = enabled
     end
-    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization"}) do
+    for _, k in ipairs({"ToggleMenu", "Freecam", "FreecamTeleport", "Triggerbot", "Aimbot", "AimbotToggle", "Spinbot", "RageMode", "ForceThirdPerson", "ESPTeamColors", "ESPToolName", "ESPTeamName", "ESPLabelBackground", "ESPLoot", "ESPVehicles", "ESPNPC", "ESPCustom", "AutoFPSOptimization", "ESPSleepers", "ESPCrops", "ESPOres", "ESPAirdrops", "ESPNames", "ESPDistanceLabels", "ESPHealthLabels", "ESPWorldNames", "ESPWorldDistance"}) do
         cfg.Keybinds[k] = CONFIG.Keybinds[k] or false
     end
     for k, v in pairs(State.Sliders) do cfg.Sliders[k] = v end
@@ -6696,7 +7039,7 @@ do
             if Notify then Notify("Config","Invalid settings JSON.",true) end return
         end
         local clean={Sliders={},Features={},Keybinds={},ProtectedPlayers=State.ProtectedPlayers,ESPOptions=data.ESPOptions,Favorites=data.Favorites}
-        local ranges={ESPBoxThickness={1,5},ESPTextSize={10,22},ESPChamsOpacity={0,100},ESPLootDistance={50,5000},ESPVehiclesDistance={50,5000},ESPNPCDistance={50,5000},ESPCustomDistance={50,5000},CrosshairStyle={1,15},CrosshairSize={3,48},CrosshairThickness={1,8},CrosshairGap={0,20},CrosshairOpacity={10,100},CrosshairRotation={0,360},CrosshairSpinSpeed={10,720},CrosshairRGBSpeed={1,10},CrosshairRed={0,255},CrosshairGreen={0,255},CrosshairBlue={0,255},ParticleReduction={0,100},VisualUpdateHz={10,60},VisibilityUpdateHz={2,20},UtilityUpdateHz={1,15},RadarUpdateHz={5,60},FreecamSpeed={10,300},ThirdPersonDistance={4,25},WalkSpeed={16,200},JumpPower={50,300},JumpHeight={1,50},SprintSpeed={16,200},SlowWalkSpeed={2,16},MovementRefreshHz={2,30},FlySpeed={10,300},FlyBoostMultiplier={1,4},SpinSpeed={45,1440},AimFOV={20,1000},AimSmoothness={0.05,1},AimbotMaxDistance={50,3000},AimbotHitChance={1,100},AimbotPredictionAmount={0,0.5},AimScanHz={10,60},AimLockRelease={1,2},SilentAimFOV={20,1000},SilentAimHitChance={1,100},SilentAimPredictionAmount={0,0.5},TriggerbotFOV={5,300},TriggerbotDelay={0,0.5},TriggerbotCooldown={0.05,1},TriggerbotHitChance={1,100},CameraFOV={30,120},UIScale={0.7,1.3},ESPDistance={50,5000},Gravity={0,400},TimeOfDay={0,24},SkeletonThickness={1,6},SkeletonGlowThickness={2,12},SkeletonJointSize={2,14},SkeletonHeadSize={4,20},SkeletonHeadTargetSize={8,28},SkeletonGlowRange={20,1000},SkeletonJointRange={20,1000},RadarRange={1,5000},RadarSize={25,250}}
+        local ranges={ESPSleepersDistance={50,5000},ESPCropsDistance={50,5000},ESPOresDistance={50,5000},ESPAirdropsDistance={50,5000},ESPWorldDistance={50,5000},ESPMaxObjects={25,250},ESPBoxThickness={1,5},ESPTextSize={10,22},ESPChamsOpacity={0,100},ESPLootDistance={50,5000},ESPVehiclesDistance={50,5000},ESPNPCDistance={50,5000},ESPCustomDistance={50,5000},CrosshairStyle={1,15},CrosshairSize={3,48},CrosshairThickness={1,8},CrosshairGap={0,20},CrosshairOpacity={10,100},CrosshairRotation={0,360},CrosshairSpinSpeed={10,720},CrosshairRGBSpeed={1,10},CrosshairRed={0,255},CrosshairGreen={0,255},CrosshairBlue={0,255},ParticleReduction={0,100},VisualUpdateHz={10,60},VisibilityUpdateHz={2,20},UtilityUpdateHz={1,15},RadarUpdateHz={5,60},FreecamSpeed={10,300},ThirdPersonDistance={4,25},WalkSpeed={16,200},JumpPower={50,300},JumpHeight={1,50},SprintSpeed={16,200},SlowWalkSpeed={2,16},MovementRefreshHz={2,30},FlySpeed={10,300},FlyBoostMultiplier={1,4},SpinSpeed={45,1440},AimFOV={20,1000},AimSmoothness={0.05,1},AimbotMaxDistance={50,3000},AimbotHitChance={1,100},AimbotPredictionAmount={0,0.5},AimScanHz={10,60},AimLockRelease={1,2},SilentAimFOV={20,1000},SilentAimHitChance={1,100},SilentAimPredictionAmount={0,0.5},TriggerbotFOV={5,300},TriggerbotDelay={0,0.5},TriggerbotCooldown={0.05,1},TriggerbotHitChance={1,100},CameraFOV={30,120},UIScale={0.7,1.3},ESPDistance={50,5000},Gravity={0,400},TimeOfDay={0,24},SkeletonThickness={1,6},SkeletonGlowThickness={2,12},SkeletonJointSize={2,14},SkeletonHeadSize={4,20},SkeletonHeadTargetSize={8,28},SkeletonGlowRange={20,1000},SkeletonJointRange={20,1000},RadarRange={1,5000},RadarSize={25,250}}
         for key,value in pairs(data.Sliders) do
             if type(State.Sliders[key])=="number" and type(value)=="number" and value==value and math.abs(value)<100000 then
                 local range=ranges[key]
@@ -7593,8 +7936,10 @@ RunService.Heartbeat:Connect(function(dt)
                     end
                     withinRange=opt.Visibility=="Visible only" and objs.FilterVisible==true or opt.Visibility=="Hidden only" and objs.FilterVisible==false
                 end
+                local hum=char:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health<=0 then withinRange=false end
                 local teamColor=State.Features.ESPTeamColors and plr.Team and plr.TeamColor.Color or nil
-                local boxColor=protected and CONFIG.Colors.ProtectedESP or teamColor or CONFIG.Colors.BoxESP
+                local boxColor=protected and CONFIG.Colors.ProtectedESP or teamColor or (UI.ESPPlayerColor and UI.ESPPlayerColor()) or CONFIG.Colors.BoxESP
 
                 local minX, minY, maxX, maxY
                 if withinRange and (State.Features.BoxESP or State.Features.Healthbar) then
@@ -7671,12 +8016,15 @@ RunService.Heartbeat:Connect(function(dt)
 
                 if State.Features.ESP then
                     if objs.NameLabel then
-                        local name=opt.NameStyle=="Username" and plr.Name or opt.NameStyle=="Display name" and plr.DisplayName or plr.DisplayName.." ("..plr.Name..")"
+                        local name=State.Features.ESPNames and (opt.NameStyle=="Username" and plr.Name or opt.NameStyle=="Display name" and plr.DisplayName or plr.DisplayName.." (@"..plr.Name..")") or ""
                         if State.Features.ESPTeamName and plr.Team then name=name.." / "..plr.Team.Name end
                         if State.Features.ESPToolName then local tool=char:FindFirstChildOfClass("Tool");if tool then name=name.." / "..tool.Name end end
                         objs.NameLabel.Text=name
                         objs.NameLabel.TextSize=State.Sliders.ESPTextSize
-                        objs.NameLabel.TextColor3=protected and CONFIG.Colors.ProtectedESP or teamColor or Color3.new(1,1,1)
+                        objs.NameLabel.TextColor3=boxColor
+                        objs.NameLabel.Visible=State.Features.ESPNames or State.Features.ESPToolName or State.Features.ESPTeamName
+                        objs.DistLabel.Visible=State.Features.ESPDistanceLabels
+                        objs.HealthLabel.Visible=State.Features.ESPHealthLabels
                         objs.NameLabel.BackgroundColor3=CONFIG.Colors.Background
                         objs.NameLabel.BackgroundTransparency=State.Features.ESPLabelBackground and 0.35 or 1
                         objs.NameLabel.TextTruncate=Enum.TextTruncate.AtEnd
@@ -7685,7 +8033,7 @@ RunService.Heartbeat:Connect(function(dt)
                         objs.DistLabel.Position=UDim2.fromOffset(0,24)
                         objs.HealthLabel.Position=UDim2.fromOffset(0,40)
                     end
-                    objs.Billboard.Enabled = withinRange
+                    objs.Billboard.Enabled = withinRange and (State.Features.ESPNames or State.Features.ESPDistanceLabels or State.Features.ESPHealthLabels or State.Features.ESPToolName or State.Features.ESPTeamName)
                     objs.Billboard.MaxDistance = State.Sliders.ESPDistance
                     objs.DistLabel.Text = string.format("%d studs", dist)
                     local hum = char:FindFirstChildOfClass("Humanoid")
