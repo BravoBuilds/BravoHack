@@ -4415,8 +4415,9 @@ do
     end)
 
 
-    -- Expanded ESP controls and world overlays share the existing visual scheduler.
+    -- Expanded ESP runs in a separate function to keep the main Luau chunk below its register limit.
     do
+        local function buildExpandedESP(page)
         local F,S,O=State.Features,State.Sliders,State.ESPOptions
         local defaults=table.clone(O)
         local palette={Mint=Color3.fromRGB(111,224,208),Gold=Color3.fromRGB(255,201,101),Yellow=Color3.fromRGB(255,201,101),Blue=Color3.fromRGB(102,194,255),Purple=CONFIG.Colors.AccentHover,White=CONFIG.Colors.Text,Red=Color3.fromRGB(245,124,145),Green=Color3.fromRGB(113,225,137)}
@@ -5015,6 +5016,8 @@ do
             for k,v in pairs(defaults) do O[k]=v end
             UI.RestoreESPOptions()
         end
+        end
+        buildExpandedESP(page)
     end
 
     page = Pages.Radar
