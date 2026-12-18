@@ -21,6 +21,7 @@ pcall(function() ContextActionService:UnbindAction("BravoHack_MenuToggle") end)
 pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
 pcall(function() RunService:UnbindFromRenderStep("BravoHackTriggerbot") end)
 pcall(function() RunService:UnbindFromRenderStep("DeveloperFreecam") end)
+pcall(function() RunService:UnbindFromRenderStep("BravoHackMenuCursor") end)
 _G.__BravoHackUnloaded = nil
 _G.__BravoHackKeyAuthorized = nil
 
@@ -1094,10 +1095,36 @@ local function StartKeyRemainingTimer(expiresAt)
     end)
 end
 
+function UI.SetMenuCursor(open)
+    if open then
+        if not UI.MenuCursorRestore then
+            UI.MenuCursorRestore = {Behavior = UserInputService.MouseBehavior, Icon = UserInputService.MouseIconEnabled, Freecam = State.Features.Freecam}
+        end
+        RunService:UnbindFromRenderStep("BravoHackMenuCursor")
+        local function releaseCursor()
+            if State.MenuOpen then
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                UserInputService.MouseIconEnabled = true
+            end
+        end
+        releaseCursor()
+        RunService:BindToRenderStep("BravoHackMenuCursor", Enum.RenderPriority.Last.Value + 10, releaseCursor)
+    else
+        RunService:UnbindFromRenderStep("BravoHackMenuCursor")
+        local saved = UI.MenuCursorRestore
+        UI.MenuCursorRestore = nil
+        if saved and saved.Freecam == State.Features.Freecam then
+            UserInputService.MouseBehavior = saved.Behavior
+            UserInputService.MouseIconEnabled = saved.Icon
+        end
+    end
+end
+
 local function OpenAuthorizedMenu(expiresAt)
     if _G.__BravoHackUnloaded then return end
     State.KeyAuthorized = true
     State.MenuOpen = true
+    UI.SetMenuCursor(true)
     _G.__BravoHackKeyAuthorized = true
     if UI.RefreshCrosshair then UI.RefreshCrosshair() end
 
@@ -1125,7 +1152,7 @@ local function OpenAuthorizedMenu(expiresAt)
     SetKeyGateVisible(false)
     StartKeyRemainingTimer(expiresAt)
     task.defer(function()
-        if RunAutoLoadConfig then
+        if RunAutoLoadConfig and not State.PanicActive then
             pcall(RunAutoLoadConfig)
         end
     end)
@@ -1250,6 +1277,7 @@ local function UninjectFromKeyGate()
     _G.__BravoHackUnloaded = true
     State.KeyAuthorized = false
     State.MenuOpen = false
+    pcall(function() UI.SetMenuCursor(false) end)
     pcall(function() ContextActionService:UnbindAction("BravoHack_MenuToggle") end)
     pcall(function() RunService:UnbindFromRenderStep("CheatMenuAimAssist") end)
     pcall(function() RunService:UnbindFromRenderStep("BravoHackSpinbot") end)
@@ -1479,6 +1507,23 @@ local SliderRefs = {}
 local FeatureKeybindRefs = {}
 local ActionKeybindRefs = {}
 local KeybindListening = false
+UI.SuppressedBindings = {}
+function UI.GetBindingInput(input)
+    return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode or input.UserInputType
+end
+function UI.SuppressBinding(input)
+    UI.SuppressedBindings[UI.GetBindingInput(input)] = true
+    for key in pairs(State.Input) do State.Input[key] = false end
+end
+function UI.IsBindingSuppressed(input)
+    return KeybindListening or UI.SuppressedBindings[UI.GetBindingInput(input)] == true
+end
+function UI.IsClearInput(input)
+    return input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == "Clear"
+end
+function UI.CancelCapture()
+    if UI.CancelKeybindCapture then UI.CancelKeybindCapture() end
+end
 UI.ColorPickerGui = nil
 UI.ColorPickerFrame = nil
 local ColorPickerOpen = false
@@ -1760,8 +1805,17 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
             Tween(keyBtn, TI_FAST, { BackgroundColor3 = CONFIG.Colors.Accent })
             local oldKey = currentKey
             local conn
+            local function finish()
+                keyBtn.Text = currentKey and currentKey.Name or "Not set"
+                KeybindListening = false
+                UI.CancelKeybindCapture = nil
+                Tween(keyBtn, TI_FAST, { BackgroundColor3 = Color3.fromRGB(50, 50, 58) })
+                if conn then conn:Disconnect() end
+            end
+            UI.CancelKeybindCapture = finish
             conn = UserInputService.InputBegan:Connect(function(input)
-                if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                if input.UserInputType ~= Enum.UserInputType.Keyboard or UI.IsClearInput(input) then return end
+                UI.SuppressBinding(input)
                 if input.KeyCode == Enum.KeyCode.Escape then
                     currentKey = oldKey
                 elseif input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
@@ -1771,10 +1825,7 @@ local function CreateToggle(parent, text, default, order, callback, keyName, col
                     currentKey = input.KeyCode
                     CONFIG.Keybinds[keyName] = currentKey
                 end
-                keyBtn.Text = currentKey and currentKey.Name or "Not set"
-                KeybindListening = false
-                Tween(keyBtn, TI_FAST, { BackgroundColor3 = Color3.fromRGB(50, 50, 58) })
-                conn:Disconnect()
+                finish()
             end)
         end)
         FeatureKeybindRefs[keyName] = { Button = keyBtn, Get = function() return currentKey end, Sync = function()
@@ -1953,6 +2004,7 @@ end
 
 local function IsInputBindingDown(binding)
     if typeof(binding) ~= "EnumItem" then return false end
+    if KeybindListening or UI.SuppressedBindings[binding] then return false end
     local ok, down = pcall(function()
         if binding.EnumType == Enum.KeyCode then
             return UserInputService:IsKeyDown(binding)
@@ -2002,6 +2054,8 @@ local function CreateKeybind(parent, text, defaultKey, order, callback)
     local function stopListening()
         listening = false
         KeybindListening = false
+        UI.CancelKeybindCapture = nil
+        keyBtn.Text = GetInputBindingName(defaultKey)
         if captureConnection then
             captureConnection:Disconnect()
             captureConnection = nil
@@ -2015,8 +2069,11 @@ local function CreateKeybind(parent, text, defaultKey, order, callback)
         KeybindListening = true
         keyBtn.Text = "press key/mouse"
         Tween(keyBtn, TI_FAST, { BackgroundColor3 = CONFIG.Colors.Accent })
+        UI.CancelKeybindCapture = stopListening
         captureConnection = UserInputService.InputBegan:Connect(function(input)
+            if UI.IsClearInput(input) then return end
             if input.UserInputType == Enum.UserInputType.Keyboard then
+                UI.SuppressBinding(input)
                 if input.KeyCode == Enum.KeyCode.Escape then
                     keyBtn.Text = GetInputBindingName(defaultKey)
                     stopListening()
@@ -2032,6 +2089,7 @@ local function CreateKeybind(parent, text, defaultKey, order, callback)
             elseif input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.MouseButton2
                 or input.UserInputType == Enum.UserInputType.MouseButton3 then
+                UI.SuppressBinding(input)
                 defaultKey = input.UserInputType
             else
                 return
@@ -2089,8 +2147,18 @@ local function CreateActionButton(parent, text, order, callback, keyName)
             keyBtn.Text = "press..."
             Tween(keyBtn, TI_FAST, { BackgroundColor3 = CONFIG.Colors.AccentHover })
             local conn
+            local function finish()
+                keyBtn.Text = GetInputBindingName(currentKey)
+                KeybindListening = false
+                UI.CancelKeybindCapture = nil
+                Tween(keyBtn, TI_FAST, { BackgroundColor3 = Color3.fromRGB(50, 50, 58) })
+                if conn then conn:Disconnect() end
+            end
+            UI.CancelKeybindCapture = finish
             conn = UserInputService.InputBegan:Connect(function(input)
+                if UI.IsClearInput(input) then return end
                 if input.UserInputType == Enum.UserInputType.Keyboard then
+                    UI.SuppressBinding(input)
                     if input.KeyCode == Enum.KeyCode.Escape then
                         keyBtn.Text = GetInputBindingName(currentKey)
                     elseif input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
@@ -2103,6 +2171,7 @@ local function CreateActionButton(parent, text, order, callback, keyName)
                 elseif input.UserInputType == Enum.UserInputType.MouseButton1
                     or input.UserInputType == Enum.UserInputType.MouseButton2
                     or input.UserInputType == Enum.UserInputType.MouseButton3 then
+                    UI.SuppressBinding(input)
                     currentKey = input.UserInputType
                 else
                     return
@@ -2111,9 +2180,7 @@ local function CreateActionButton(parent, text, order, callback, keyName)
                     CONFIG.Keybinds[keyName] = currentKey
                     keyBtn.Text = GetInputBindingName(currentKey)
                 end
-                KeybindListening = false
-                Tween(keyBtn, TI_FAST, { BackgroundColor3 = Color3.fromRGB(50, 50, 58) })
-                conn:Disconnect()
+                finish()
             end)
         end)
         ActionKeybindRefs[keyName] = { Get = function() return currentKey end }
@@ -2401,7 +2468,7 @@ function AddESPForPlayer(plr)
                 local hrp = char:WaitForChild("HumanoidRootPart", 8)
                 local head = char:WaitForChild("Head", 8)
                 local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
-                if not char.Parent or plr.Character ~= char or not hrp or not head or not hum then return end
+                if not ShouldTrack() or not State.Connections[plr] or not char.Parent or plr.Character ~= char or not hrp or not head or not hum then return end
 
                 local ok, err = pcall(function()
                     local highlight = Instance.new("Highlight")
@@ -2534,7 +2601,7 @@ function AddESPForPlayer(plr)
             local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 8)
             local head = char:FindFirstChild("Head") or char:WaitForChild("Head", 8)
             local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
-            if not char.Parent or plr.Character ~= char or not hrp or not head or not hum or State.ESPObjects[plr] then return end
+            if not ShouldTrack() or not State.Connections[plr] or not char.Parent or plr.Character ~= char or not hrp or not head or not hum or State.ESPObjects[plr] then return end
 
             local highlight = Instance.new("Highlight")
             highlight.Name = "DeveloperESP"
@@ -2997,7 +3064,7 @@ local function SetFreecamCamera()
 end
 
 local function SetFreecamInputMode(chatFocused)
-    if chatFocused then
+    if chatFocused or State.MenuOpen then
 
         UserInputService.MouseBehavior = Enum.MouseBehavior.Default
         UserInputService.MouseIconEnabled = true
@@ -3107,8 +3174,8 @@ function EnableFreecam()
         if ChatInputBarConfiguration and ChatInputBarConfiguration.IsFocused then
             chatFocused = true
         end
-        if chatFocused then
-            FreecamChatFocused = true
+        if chatFocused or State.MenuOpen then
+            if chatFocused then FreecamChatFocused = true end
             SetFreecamInputMode(true)
             Camera.CameraType = Enum.CameraType.Scriptable
             return
@@ -6037,6 +6104,9 @@ end
 local function UnloadMenu()
     if Unloaded then return end
     Unloaded = true
+    State.MenuOpen = false
+    UI.CancelCapture()
+    UI.SetMenuCursor(false)
     pcall(function() if UI.RestorePerformance then UI.RestorePerformance() end end)
     pcall(function() if UI.RestoreThirdPerson then UI.RestoreThirdPerson() end end)
     pcall(function() if UI.ReleaseMovementSpeed then UI.ReleaseMovementSpeed() end end)
@@ -6627,6 +6697,8 @@ OpenMenu = function()
     if not UI.MainFrame or not UI.MainFrame.Parent then return end
 
     State.MenuOpen = true
+    State.PanicActive = false
+    UI.SetMenuCursor(true)
     UI.MainFrame.Visible = true
     UI.MainFrame.Size = CONFIG.Sizes.Window
     UI.MainFrame.BackgroundTransparency = 0.05
@@ -6634,16 +6706,122 @@ OpenMenu = function()
 end
 
 local function CloseMenu()
+    UI.CancelCapture()
     if not State.MenuOpen then
+        UI.SetMenuCursor(false)
         if UI.MainFrame then UI.MainFrame.Visible = false end
         return
     end
     State.MenuOpen = false
+    UI.SetMenuCursor(false)
+    local focused = UserInputService:GetFocusedTextBox()
+    if focused and UI.MainFrame and focused:IsDescendantOf(UI.MainFrame) then focused:ReleaseFocus() end
+    if State.Features.Freecam then
+        SetFreecamInputMode(UserInputService:GetFocusedTextBox() ~= nil or FreecamChatFocused or (ChatInputBarConfiguration and ChatInputBarConfiguration.IsFocused))
+    end
     if UI.MainFrame then
         UI.MainFrame.Visible = false
         UI.MainFrame.Size = CONFIG.Sizes.Window
     end
     UI.StatusLabel.Text = LocalPlayer.DisplayName .. "  @" .. LocalPlayer.Name
+end
+
+function UI.Panic()
+    if State.PanicActive then return end
+    State.PanicActive = true
+    UI.CancelCapture()
+    local previous = table.clone(State.Features)
+    local disabled = {}
+    for _, key in ipairs({
+        "ESP", "BoxESP", "Healthbar", "SkeletonESP", "Tracers", "Chams", "Radar",
+        "AimAssist", "Aimbot", "Spinbot", "Triggerbot", "SilentAim", "RageMode", "ShowFOV",
+        "CustomCrosshair", "CrosshairSpin", "CrosshairRGB", "FPSBooster", "DisableShadows",
+        "ReduceParticles", "AutoFPSOptimization", "LowPerformanceMode", "InfiniteJump",
+        "LoopWalkSpeed", "LoopJumpPower", "Sprint", "SlowWalk", "BunnyHop", "Noclip",
+        "Fly", "FlyBoost", "GodMode", "Freecam", "ForceThirdPerson", "ForceField",
+        "ChatLog", "PlayerList", "InventoryView", "ToolViewer", "Spectate",
+    }) do
+        disabled[key] = true
+        State.Features[key] = false
+    end
+    State.AutoFPSBudget = false
+    for key in pairs(State.Input) do State.Input[key] = false end
+
+    local function cleanup(fn)
+        if fn then
+            local ok, err = pcall(fn)
+            if not ok then warn("[BravoHack] Panic cleanup:", err) end
+        end
+    end
+
+    cleanup(UI.ClearRageSnapshot)
+    if previous.Freecam or FreecamPosition then cleanup(DisableFreecam) end
+    if previous.Spectate or SpectateTarget then cleanup(State.StopSpectatingSelectedPlayer) end
+    cleanup(UI.RestoreThirdPerson)
+    cleanup(UI.StopSpinbot)
+    cleanup(DisableInfiniteJump)
+    cleanup(DisableBunnyHop)
+    cleanup(DisableFly)
+    if previous.Noclip or NoclipConn then cleanup(DisableNoclip) end
+    if previous.GodMode or GodConn then cleanup(DisableGodMode) end
+    cleanup(DisableForceField)
+    cleanup(UI.ReleaseMovementSpeed)
+    cleanup(UI.RestorePerformance)
+
+    for key, value in pairs({WalkSpeed = 16, JumpPower = 50, JumpHeight = 7.2}) do
+        if State.Sliders[key] ~= value or (key == "WalkSpeed" and previous.LoopWalkSpeed) or (key ~= "WalkSpeed" and previous.LoopJumpPower) then
+            cleanup(function() UI.MovementSliders[key].Set(value) end)
+        end
+    end
+    cleanup(function()
+        for _, entry in ipairs(SliderRefs) do
+            if entry.name == "Camera FOV" then entry.ref.Set(Originals.FieldOfView) end
+        end
+        State.Sliders.CameraFOV = Originals.FieldOfView
+        if Camera then Camera.FieldOfView = Originals.FieldOfView end
+    end)
+
+    cleanup(function()
+        local tracked = {}
+        for plr in pairs(State.ESPObjects) do tracked[plr] = true end
+        for plr in pairs(State.Connections) do tracked[plr] = true end
+        for plr in pairs(tracked) do RemoveESPForPlayer(plr) end
+    end)
+    cleanup(RefreshToolViewer)
+    cleanup(RadarUpdate)
+    FOVCircle.Visible = false
+    FreecamStatusLabel.Visible = false
+
+    for _, entry in ipairs(ToggleRefs) do
+        if disabled[entry.key] or entry.key == "AimbotToggle" then
+            cleanup(function() entry.ref.SetState(false, true) end)
+        end
+    end
+    cleanup(UI.SyncCrosshair)
+    cleanup(UI.SyncPerformance)
+    cleanup(UI.SyncRageControls)
+
+    for _, frame in ipairs({UI.PlayerListWindow, UI.ChatLogWindow, UI.InventoryWindow}) do
+        frame:SetAttribute("ShouldBeVisible", false)
+        frame.Visible = false
+        if MiscWindowSizes[frame] then frame.Size = MiscWindowSizes[frame] end
+    end
+    if MiscUI.ChatLogFrame then MiscUI.ChatLogFrame.Visible = false end
+    if MiscUI.PlayerListFrame then MiscUI.PlayerListFrame.Visible = false end
+    if UI.ColorPickerGui then
+        UI.ColorPickerGui:Destroy()
+        UI.ColorPickerGui = nil
+        UI.ColorPickerFrame = nil
+        ColorPickerOpen = false
+    end
+    for _, child in ipairs(UI.NotificationHolder:GetChildren()) do
+        if child:IsA("GuiObject") then child:Destroy() end
+    end
+    CloseMenu()
+    UI.ScreenGui.Enabled = false
+    UI.Overlay.Enabled = false
+    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    UserInputService.MouseIconEnabled = true
 end
 
 local function ToggleMenu()
@@ -6661,8 +6839,8 @@ RebindMenuToggle = function()
     end)
     local menuBinding = CONFIG.Keybinds.ToggleMenu
     if typeof(menuBinding) == "EnumItem" and menuBinding.EnumType == Enum.KeyCode then
-        ContextActionService:BindActionAtPriority("BravoHack_MenuToggle", function(_, inputState)
-            if inputState == Enum.UserInputState.Begin then
+        ContextActionService:BindActionAtPriority("BravoHack_MenuToggle", function(_, inputState, input)
+            if inputState == Enum.UserInputState.Begin and not UI.IsBindingSuppressed(input) and not UI.IsClearInput(input) then
                 ToggleMenu()
             end
             return Enum.ContextActionResult.Sink
@@ -6687,11 +6865,18 @@ task.defer(function()
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessedEvent)
+    if Unloaded or not State.KeyAuthorized or _G.__BravoHackUnloaded then return end
+    if UI.IsClearInput(input) then
+        UI.Panic()
+        return
+    end
+    if UI.IsBindingSuppressed(input) then return end
     local menuBinding = CONFIG.Keybinds.ToggleMenu
     if menuBinding and menuBinding.EnumType == Enum.UserInputType and IsInputBinding(input, menuBinding) then
         if not KeybindListening then ToggleMenu() end
         return
     end
+    if State.PanicActive then return end
     if input.UserInputType ~= Enum.UserInputType.Keyboard then
         if KeybindListening then return end
         if IsInputBinding(input, CONFIG.Keybinds.FreecamTeleport) then
@@ -6781,6 +6966,7 @@ do
 end
 
 UserInputService.InputBegan:Connect(function(input)
+    if State.PanicActive or UI.IsBindingSuppressed(input) or UI.IsClearInput(input) then return end
     if IsInputBinding(input, CONFIG.Keybinds.Aimbot) then
         State.Input.AimbotKey = true
     end
@@ -6795,6 +6981,7 @@ UserInputService.InputBegan:Connect(function(input)
 end)
 
 UserInputService.InputEnded:Connect(function(input)
+    UI.SuppressedBindings[UI.GetBindingInput(input)] = nil
     if IsInputBinding(input, CONFIG.Keybinds.Aimbot or Enum.KeyCode.LeftAlt) then
         State.Input.AimbotKey = false
     end
@@ -6806,6 +6993,12 @@ UserInputService.InputEnded:Connect(function(input)
     elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
         State.Input.LMB = false
     end
+end)
+
+UserInputService.WindowFocusReleased:Connect(function()
+    UI.CancelCapture()
+    table.clear(UI.SuppressedBindings)
+    for key in pairs(State.Input) do State.Input[key] = false end
 end)
 
 -- Independent camera aim controller. Acquisition is rate-limited; camera updates every frame.
@@ -7522,12 +7715,14 @@ local function OnCharacterAdded(char)
     if State.Features.ForceField then
         task.defer(function()
             task.wait(0.1)
+            if not State.Features.ForceField then return end
             EnableForceField()
         end)
     end
     if State.Features.Freecam then
         task.defer(function()
             task.wait(0.1)
+            if not State.Features.Freecam then return end
             FreezeCharacterForFreecam(true)
             SetFreecamCamera()
         end)
