@@ -31,6 +31,8 @@ async function ensureSchema(db) {
   await db.exec(
     "CREATE TABLE IF NOT EXISTS key_catalog (key TEXT PRIMARY KEY, duration_ms INTEGER, created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, revoked_at TEXT)"
   );
+  await db.exec("CREATE TABLE IF NOT EXISTS key_store_ops (request_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL)");
+  await db.exec("CREATE TABLE IF NOT EXISTS key_controls (key TEXT PRIMARY KEY, suspended INTEGER NOT NULL DEFAULT 0, reset_pending INTEGER NOT NULL DEFAULT 0)");
 }
 
 function parseDuration(value) {
@@ -79,10 +81,13 @@ async function getKeyInfo(key, env) {
     .first();
 
   if (catalogRow) {
+    const controls = await env.DB.prepare("SELECT suspended, reset_pending FROM key_controls WHERE key=?").bind(catalogRow.key).first();
     return {
       key: String(catalogRow.key),
       durationMs: catalogRow.duration_ms == null ? null : Number(catalogRow.duration_ms),
       revoked: Number(catalogRow.revoked) === 1,
+      suspended: Number(controls?.suspended) === 1,
+      resetPending: Number(controls?.reset_pending) === 1,
       source: "database",
       createdAt: catalogRow.created_at,
       revokedAt: catalogRow.revoked_at || null,
@@ -151,9 +156,10 @@ async function handleAdmin(request, env, url) {
     const legacy = await getLegacyEntries();
     if (!legacy) return adminJson({ ok: false, error: "KEY_SOURCE_UNAVAILABLE" }, 503);
 
-    const [catalogResult, claimsResult] = await Promise.all([
+    const [catalogResult, claimsResult, controlsResult] = await Promise.all([
       env.DB.prepare("SELECT key, duration_ms, created_at, revoked, revoked_at FROM key_catalog").all(),
       env.DB.prepare("SELECT key, user_id, claimed_at FROM key_claims").all(),
+      env.DB.prepare("SELECT key, suspended, reset_pending FROM key_controls").all(),
     ]);
 
     const entries = new Map(legacy.entries);
@@ -172,11 +178,13 @@ async function handleAdmin(request, env, url) {
       (claimsResult.results || []).map(row => [String(row.key).toLowerCase(), row])
     );
 
+    const controls = new Map((controlsResult.results || []).map(row => [String(row.key).toLowerCase(), row]));
     const keys = [];
     for (const entry of entries.values()) {
       const claim = claims.get(entry.key.toLowerCase());
       const expired = !!claim && isExpired(claim.claimed_at, entry.durationMs);
-      const status = entry.revoked ? "REVOKED" : !claim ? "UNUSED" : expired ? "EXPIRED" : "USED";
+      const control = controls.get(entry.key.toLowerCase());
+      const status = entry.revoked ? "REVOKED" : control?.suspended ? "SUSPENDED" : !claim ? "UNUSED" : expired ? "EXPIRED" : "USED";
       keys.push({
         key: entry.key,
         duration: durationLabel(entry.durationMs),
@@ -185,6 +193,8 @@ async function handleAdmin(request, env, url) {
         used: !!claim,
         expired,
         revoked: entry.revoked,
+        suspended: !!control?.suspended,
+        resetPending: !!control?.reset_pending,
         ...adminBinding(claim?.user_id),
         claimedAt: claim ? claim.claimed_at : null,
         expiresAt: claim ? getExpiry(claim.claimed_at, entry.durationMs) : null,
@@ -305,6 +315,7 @@ async function handlePost(request, env) {
   if (keyInfo === null) return json({ ok: false, error: "KEY_SOURCE_UNAVAILABLE" }, 503);
   if (!keyInfo) return json({ ok: false, error: "INVALID_KEY" }, 404);
   if (keyInfo.revoked) return json({ ok: false, error: "KEY_REVOKED" }, 410);
+  if (keyInfo.suspended) return json({ ok: false, error: "KEY_SUSPENDED" }, 410);
   if (keyInfo.invalidDuration) return json({ ok: false, error: "INVALID_KEY_DURATION" }, 500);
 
   const canonicalKey = keyInfo.key;
@@ -335,6 +346,13 @@ async function handlePost(request, env) {
     created = Number(inserted.meta?.changes || 0) > 0;
   }
 
+  if (existing && owner && keyInfo.resetPending) {
+    // A reset rebinds once without changing the original claimed_at or expiry.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE key_claims SET user_id=? WHERE key=? AND EXISTS (SELECT 1 FROM key_controls WHERE key=? AND reset_pending=1 AND suspended=0) AND NOT EXISTS (SELECT 1 FROM key_catalog WHERE key=? AND revoked=1)").bind(owner,canonicalKey,canonicalKey,canonicalKey),
+      env.DB.prepare("UPDATE key_controls SET reset_pending=0 WHERE key=? AND reset_pending=1 AND suspended=0 AND EXISTS (SELECT 1 FROM key_claims WHERE key=? AND user_id=?)").bind(canonicalKey,canonicalKey,owner)
+    ]);
+  }
   const row = await env.DB
     .prepare("SELECT user_id, claimed_at FROM key_claims WHERE key = ?")
     .bind(canonicalKey)
@@ -342,16 +360,22 @@ async function handlePost(request, env) {
 
   if (!row) return json({ ok: false, error: "DATABASE_ERROR" }, 500);
 
+  // Recheck the catalog after the binding mutation so concurrently disabled keys fail closed.
+  const latest = await getKeyInfo(canonicalKey, env);
+  if (!latest || latest.invalidDuration) return json({ ok: false, error: "KEY_SOURCE_UNAVAILABLE" }, 503);
+  if (latest.revoked) return json({ ok: false, error: "KEY_REVOKED" }, 410);
+  if (latest.suspended) return json({ ok: false, error: "KEY_SUSPENDED" }, 410);
+  const effectiveDuration = latest.durationMs;
   const expectedOwner = bindingType(row.user_id) === "installation" ? owner : userId;
   if (!expectedOwner || String(row.user_id) !== expectedOwner) {
     return json({ ok: false, error: "KEY_ALREADY_USED", bindingType: bindingType(row.user_id) }, 409);
   }
 
-  if (isExpired(row.claimed_at, durationMs)) {
+  if (isExpired(row.claimed_at, effectiveDuration)) {
     return json({
       ok: false,
       error: "KEY_EXPIRED",
-      expiredAt: getExpiry(row.claimed_at, durationMs),
+      expiredAt: getExpiry(row.claimed_at, effectiveDuration),
     }, 410);
   }
 
@@ -361,9 +385,9 @@ async function handlePost(request, env) {
     key: canonicalKey,
     ...publicBinding(row.user_id),
     claimedAt: row.claimed_at,
-    expiresAt: getExpiry(row.claimed_at, durationMs),
-    permanent: durationMs == null,
-    duration: durationLabel(durationMs),
+    expiresAt: getExpiry(row.claimed_at, effectiveDuration),
+    permanent: effectiveDuration == null,
+    duration: durationLabel(effectiveDuration),
   });
 }
 
@@ -406,6 +430,7 @@ async function handleGet(request, env) {
   if (keyInfo === null) return json({ ok: false, error: "KEY_SOURCE_UNAVAILABLE" }, 503);
   if (!keyInfo) return json({ ok: false, error: "INVALID_KEY" }, 404);
   if (keyInfo.revoked) return json({ ok: false, error: "KEY_REVOKED" }, 410);
+  if (keyInfo.suspended) return json({ ok: false, error: "KEY_SUSPENDED" }, 410);
   if (keyInfo.invalidDuration) return json({ ok: false, error: "INVALID_KEY_DURATION" }, 500);
 
   const row = await env.DB
@@ -441,6 +466,86 @@ async function handleGet(request, env) {
   });
 }
 
+// Storefront bridge: authenticated, transactional and idempotent on a caller-supplied request ID.
+async function storeHash(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+async function handleStoreOperations(request, env) {
+  const auth = adminAuthorized(request, env);
+  if (auth === 'not-configured') return adminJson({ok:false,error:'ADMIN_API_NOT_CONFIGURED'},503);
+  if (!auth) return adminJson({ok:false,error:'UNAUTHORIZED'},401);
+  await ensureSchema(env.DB);
+  if (request.method === 'GET') return adminJson({ok:true,version:1,operations:['issue','extend','suspend','resume','revoke','reset']});
+  if (request.method !== 'POST') return adminJson({ok:false,error:'METHOD_NOT_ALLOWED'},405);
+  let body;
+  try { const raw=await request.text(); if(raw.length>4096) return adminJson({ok:false,error:'BODY_TOO_LARGE'},413);body=JSON.parse(raw); } catch {return adminJson({ok:false,error:'INVALID_JSON'},400);}
+  const id=typeof body.requestId==='string'?body.requestId:'';
+  const action=String(body.action||'');
+  const duration=String(body.duration||'');
+  const count=Number(body.count??1);
+  const key=String(body.key||'').trim();
+  if(!/^[A-Za-z0-9:_-]{12,128}$/.test(id))return adminJson({ok:false,error:'INVALID_REQUEST_ID'},400);
+  if(!['issue','extend','suspend','resume','revoke','reset'].includes(action))return adminJson({ok:false,error:'INVALID_ACTION'},400);
+  const ms=parseDuration(duration);
+  if(['issue','extend'].includes(action)&&(ms===undefined||!duration||(!/^[1-9][0-9]{0,3}(h|d|w)$/.test(duration)&&duration!=='perm')))return adminJson({ok:false,error:'INVALID_DURATION'},400);
+  if(action==='issue'&&(!Number.isInteger(count)||count<1||count>50))return adminJson({ok:false,error:'INVALID_COUNT'},400);
+  if(action!=='issue'&&(!/^KEY[A-Z0-9]{8,128}$/i.test(key)||count!==1))return adminJson({ok:false,error:'INVALID_KEY'},400);
+  const hash=await storeHash(JSON.stringify([action,duration,count,key.toUpperCase()]));
+  const prior=await env.DB.prepare('SELECT input_hash,result_json FROM key_store_ops WHERE request_id=?').bind(id).first();
+  if(prior)return prior.input_hash===hash?adminJson(JSON.parse(prior.result_json)):adminJson({ok:false,error:'REQUEST_ID_CONFLICT'},409);
+  const now=new Date().toISOString();
+  let result, statements=[], guard="", guardArgs=[];
+  if(action==='issue') {
+    const legacy=await getLegacyEntries();
+    if(!legacy)return adminJson({ok:false,error:'KEY_SOURCE_UNAVAILABLE'},503);
+    const generated=new Set();
+    while(generated.size<count){const k=generateKey();if(!legacy.entries.has(k.toLowerCase()))generated.add(k);}
+    result={ok:true,created:[...generated].map(k=>({key:k,duration:durationLabel(ms),status:'UNUSED',createdAt:now}))};
+  } else {
+    const info=await getKeyInfo(key,env);
+    if(!info)return adminJson({ok:false,error:info===null?'KEY_SOURCE_UNAVAILABLE':'INVALID_KEY'},info===null?503:404);
+    if(info.invalidDuration)return adminJson({ok:false,error:'INVALID_KEY_DURATION'},500);
+    if(info.revoked&&action!=='revoke')return adminJson({ok:false,error:'KEY_REVOKED'},409);
+    if(action==='extend'&&info.durationMs===null)return adminJson({ok:false,error:'KEY_PERMANENT'},409);
+    if(action==='reset'){
+      const claim=await env.DB.prepare('SELECT user_id,claimed_at FROM key_claims WHERE key=?').bind(info.key).first();
+      if(!claim||isExpired(claim.claimed_at,info.durationMs)||info.suspended)return adminJson({ok:false,error:'RESET_NOT_AVAILABLE'},409);
+    }
+    if(action!=='revoke') {
+      guard=' WHERE NOT EXISTS (SELECT 1 FROM key_catalog WHERE key=? AND revoked=1)'; guardArgs.push(info.key);
+      if(action==='extend'){guard+=' AND NOT EXISTS (SELECT 1 FROM key_catalog WHERE key=? AND duration_ms IS NULL)';guardArgs.push(info.key);}
+      if(action==='reset'){guard+=' AND NOT EXISTS (SELECT 1 FROM key_controls WHERE key=? AND suspended=1) AND EXISTS (SELECT 1 FROM key_claims WHERE key=?)';guardArgs.push(info.key,info.key);}
+    }
+    result={ok:true,key:info.key,action,operationId:id};
+    // The operation record and mutation run in one D1 batch. Matching random result nonce
+    // makes only the winner of INSERT OR IGNORE eligible to perform a mutation.
+    result.nonce=generateKey();
+    const condition='EXISTS (SELECT 1 FROM key_store_ops WHERE request_id=? AND result_json=?)';
+    const serialized=JSON.stringify(result);
+    const q=(sql,...params)=>env.DB.prepare(sql).bind(...params,id,serialized);
+    statements.push(q(`INSERT OR IGNORE INTO key_catalog(key,duration_ms,created_at,revoked,revoked_at) SELECT ?,?,?,?,? WHERE ${condition}`,info.key,info.durationMs,info.createdAt||now,info.revoked?1:0,info.revokedAt||null));
+    if(action==='extend') {
+      // For active or unused keys add the purchased duration. For expired keys start
+      // the new interval now while preserving the original activation timestamp.
+      if(ms===null) statements.push(q(`UPDATE key_catalog SET duration_ms=NULL WHERE key=? AND revoked=0 AND duration_ms IS NOT NULL AND ${condition}`,info.key));
+      else statements.push(q(`UPDATE key_catalog SET duration_ms=MAX(duration_ms,COALESCE((SELECT CAST((julianday(?) - julianday(claimed_at))*86400000 AS INTEGER) FROM key_claims WHERE key=?),0))+? WHERE key=? AND revoked=0 AND duration_ms IS NOT NULL AND ${condition}`,now,info.key,ms,info.key));
+    }
+    if(action==='revoke')statements.push(q(`UPDATE key_catalog SET revoked=1,revoked_at=COALESCE(revoked_at,?) WHERE key=? AND ${condition}`,now,info.key));
+    if(action==='suspend'||action==='resume')statements.push(q(`INSERT INTO key_controls(key,suspended,reset_pending) SELECT ?,?,0 WHERE ${condition} ON CONFLICT(key) DO UPDATE SET suspended=excluded.suspended`,info.key,action==='suspend'?1:0));
+    if(action==='reset')statements.push(q(`INSERT INTO key_controls(key,suspended,reset_pending) SELECT ?,0,1 WHERE ${condition} ON CONFLICT(key) DO UPDATE SET reset_pending=1`,info.key));
+  }
+  const serialized=JSON.stringify(result);
+  if(action==='issue'){
+    for(const entry of result.created)statements.push(env.DB.prepare('INSERT INTO key_catalog(key,duration_ms,created_at,revoked,revoked_at) SELECT ?,?,?,0,NULL WHERE EXISTS (SELECT 1 FROM key_store_ops WHERE request_id=? AND result_json=?)').bind(entry.key,ms,now,id,serialized));
+  }
+  await env.DB.batch([env.DB.prepare('INSERT OR IGNORE INTO key_store_ops(request_id,input_hash,result_json,created_at) SELECT ?,?,?,?'+guard).bind(id,hash,serialized,now,...guardArgs),...statements]);
+  const saved=await env.DB.prepare('SELECT input_hash,result_json FROM key_store_ops WHERE request_id=?').bind(id).first();
+  if(!saved)return adminJson({ok:false,error:'KEY_STATE_CHANGED'},409);
+  if(saved.input_hash!==hash)return adminJson({ok:false,error:'REQUEST_ID_CONFLICT'},409);
+  return adminJson(JSON.parse(saved.result_json));
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -456,6 +561,7 @@ export default {
 
     try {
       const url = new URL(request.url);
+      if (url.pathname === "/api/admin/store-operations") return await handleStoreOperations(request,env);
       if (url.pathname === "/api/admin/keys") {
         return await handleAdmin(request, env, url);
       }
@@ -475,3 +581,4 @@ export default {
     }
   },
 };
+
