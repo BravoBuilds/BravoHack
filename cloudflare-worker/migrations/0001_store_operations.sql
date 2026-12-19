@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS key_store_ops (request_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS key_controls (key TEXT PRIMARY KEY, suspended INTEGER NOT NULL DEFAULT 0, reset_pending INTEGER NOT NULL DEFAULT 0);
