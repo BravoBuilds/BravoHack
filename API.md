@@ -79,3 +79,17 @@ Follow [admin-panel/README.md](admin-panel/README.md). The dashboard's Node.js s
 ## Legacy Vercel endpoint
 
 `api/key.js` is an older Vercel endpoint that binds keys by updating `Keys.txt`. The current `Main.txt` uses the Cloudflare Worker URL. Do not use the legacy Vercel endpoint for private D1-backed keys or admin functions.
+
+## Authorized-use storefront bridge (v1)
+
+The existing client routes and localhost admin routes remain supported. The storefront uses `GET /api/admin/store-operations` for a capability check and `POST /api/admin/store-operations` for idempotent fulfillment and administration. Both require the existing `ADMIN_API_TOKEN` Bearer credential, server-side only.
+
+Example issue request (use a stable order ID, not a new random value for each webhook retry):
+
+```json
+{"requestId":"order:your-stable-order-id","action":"issue","duration":"7d","count":1}
+```
+
+Supported actions: `issue` (1–50 keys), `extend`, `suspend`, `resume`, `revoke`, and `reset`. For operations other than issue, include `key`. For extension include `duration`. The bridge accepts `perm` for lifetime access and validated positive hour/day/week durations up to 10 years. Reusing an operation ID with identical parameters returns the saved result; different parameters are rejected. The result and key mutations are saved atomically in the existing D1 database. A reset permits the next successful installation claim without changing the original activation time or expiry. Suspension prevents future validations without revocation. No payment or customer data is written to GitHub.
+
+Deploy after review: apply `cloudflare-worker/migrations/0001_store_operations.sql` to the existing `bravohack-keys` D1 database and deploy the Worker with the same secret and origin. The schema setup is additive and idempotent. Verify the capability endpoint from a trusted server before enabling commerce. Existing `/api/key`, `/api/keys`, and `/api/admin/keys` routes remain in place. Do not send the admin token to browser code or commit it to source.
