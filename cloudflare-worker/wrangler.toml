@@ -6,3 +6,6 @@ compatibility_date = "2026-10-01"
 binding = "DB"
 database_name = "bravohack-keys"
 database_id = "69672193-34ad-4496-a6bf-9dc26720f2cc"
+
+# Preview uses isolated test resources; do not bind production D1 here.
+[previews]
